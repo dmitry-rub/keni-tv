@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private val apps = mutableListOf<AppEntry>()
     private val handler = Handler(Looper.getMainLooper())
     private var rev = 0
+    private var lastFocus = ""
     private val bannerCache = LruCache<String, Drawable>(12)
     private val bgNormal by lazy { tileDrawable(false, false) }
     private val bgFocus by lazy { tileDrawable(true, false) }
@@ -78,6 +79,7 @@ class MainActivity : Activity() {
         prefs = getSharedPreferences("keni", MODE_PRIVATE)
         dark = isDarkNow()
         rev = prefs.getInt("rev", 0)
+        lastFocus = prefs.getString("last_focus", "") ?: ""
         hideSystemUi()
         buildUi()
         loadApps()
@@ -95,6 +97,11 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUi()
+    }
+
+    override fun onPause() {
+        prefs.edit().putString("last_focus", lastFocus).apply()
+        super.onPause()
     }
 
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
@@ -371,7 +378,7 @@ class MainActivity : Activity() {
             var col = 0
             while (col < columns && index < list.size) {
                 val app = list[index++]
-                row.addView(appTile(app, tileH), LinearLayout.LayoutParams(0, tileH, 1f).apply {
+                row.addView(appTile(app, tileH, gridContainer.childCount), LinearLayout.LayoutParams(0, tileH, 1f).apply {
                     setMargins(dp(4), dp(4), dp(4), dp(4))
                 })
                 col++
@@ -388,7 +395,7 @@ class MainActivity : Activity() {
                 scrollView.requestLayout()
             }
             scrollView.post {
-                val last = prefs.getString("last_focus", null)
+                val last = lastFocus.ifBlank { null }
                 var target: View? = null
                 var targetRow = 0
                 for (r in 0 until gridContainer.childCount) {
@@ -405,7 +412,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun appTile(app: AppEntry, tileH: Int): View {
+    private fun appTile(app: AppEntry, tileH: Int, rowIndex: Int): View {
         val fav = app.pkg in favorites()
         val tile = FrameLayout(this).apply {
             isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
@@ -415,7 +422,7 @@ class MainActivity : Activity() {
             setOnFocusChangeListener { v, has ->
                 v.background = when { has && fav -> bgFavFocus; has -> bgFocus; fav -> bgFav; else -> bgNormal }
                 v.foreground = if (has) focusBorder else null
-                if (has) prefs.edit().putString("last_focus", app.pkg).apply()
+                if (has) { lastFocus = app.pkg; snapToRow(rowIndex) }
             }
         }
         val showBanner = prefs.getString("appearance", "banners") == "banners" && app.banner != null
@@ -438,6 +445,12 @@ class MainActivity : Activity() {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         }
         return tile
+    }
+
+    private fun snapToRow(row: Int) {
+        if (rowPx <= 0) return
+        val maxRow = maxOf(0, gridContainer.childCount - 2)
+        scrollView.scrollTo(0, row.coerceIn(0, maxRow) * rowPx)
     }
 
     private fun showAppMenu(app: AppEntry) {

@@ -3,6 +3,7 @@ package tv.keni.launcher
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -28,7 +29,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         val p = getSharedPreferences("keni", MODE_PRIVATE)
         val test = intent.getStringExtra("keni_test")
-        if (test != null) {
+        if (test != null && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             val f = File(getExternalFilesDir(null), "keni-settings.json")
             if (test == "export") exportPrefs(android.net.Uri.fromFile(f)) else importPrefs(android.net.Uri.fromFile(f))
             finish(); return
@@ -251,6 +252,7 @@ class SettingsActivity : Activity() {
         o.put("theme_mode", p.getString("theme_mode", "auto"))
         o.put("columns", p.getInt("columns", 4))
         o.put("wallpaper", p.getInt("wallpaper", 0))
+        o.put("wallpaper_uri", p.getString("wallpaper_uri", "") ?: "")
         o.put("sort_mode", p.getString("sort_mode", "favorites"))
         o.put("autostart", p.getString("autostart", "") ?: "")
         o.put("order", p.getString("order", "") ?: "")
@@ -274,6 +276,10 @@ class SettingsActivity : Activity() {
             if (o.has("theme_mode")) e.putString("theme_mode", o.getString("theme_mode"))
             if (o.has("columns")) e.putInt("columns", o.getInt("columns"))
             if (o.has("wallpaper")) e.putInt("wallpaper", o.getInt("wallpaper"))
+            if (o.has("wallpaper_uri")) {
+                val u = o.getString("wallpaper_uri")
+                if (u.isNullOrBlank()) e.remove("wallpaper_uri") else e.putString("wallpaper_uri", u)
+            }
             if (o.has("sort_mode")) e.putString("sort_mode", o.getString("sort_mode"))
             if (o.has("autostart")) e.putString("autostart", o.getString("autostart"))
             if (o.has("order")) e.putString("order", o.getString("order"))
