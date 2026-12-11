@@ -48,7 +48,8 @@ object WeatherRepo {
             if (data != null) {
                 val p = context.getSharedPreferences("keni", Context.MODE_PRIVATE)
                 p.edit().putString("weather_json", toJson(data))
-                    .putLong("weather_ts", data.updated).apply()
+                    .putLong("weather_ts", data.updated)
+                    .putString("weather_last_text", "${data.city} ${data.temp}° ${icon(data.code)}").apply()
             }
             callback(data)
         }.start()

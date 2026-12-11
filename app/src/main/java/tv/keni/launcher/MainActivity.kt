@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var rev = 0
     private var lastFocus = ""
+    private var loading = true
 
     private data class AppEntry(val pkg: String, val label: String, val icon: Drawable, val component: ComponentName)
 
@@ -150,7 +151,6 @@ class MainActivity : Activity() {
 
         val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         footer.addView(pill("HDMI / Входы") { openHdmi() })
-        footer.addView(pill("Диагностика") { startActivity(Intent(this@MainActivity, DiagnosticsActivity::class.java)) })
         footer.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
         prevBtn = pill("‹") { changePage(-1) }
         pageInfo = TextView(this).apply {
@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         val list = visibleApps()
         if (list.isEmpty()) {
             gridHost.addView(TextView(this).apply {
-                text = if (category == "favorites") "Избранное пусто: удерживай OK на плитке" else "Здесь пока нет приложений"
+                text = if (loading) "Загрузка приложений…" else if (category == "favorites") "Избранное пусто: удерживай OK на плитке" else "Здесь пока нет приложений"
                 textSize = 16f; setTextColor(mutedColor())
             }); return
         }
@@ -304,8 +304,8 @@ class MainActivity : Activity() {
     }
 
     private fun focusBox() = GradientDrawable().apply {
-        cornerRadius = dp(14).toFloat()
-        setColor(if (dark) Color.parseColor("#1B3554") else Color.parseColor("#D8EBFF"))
+        cornerRadius = dp(6).toFloat()
+        setColor(Color.TRANSPARENT)
         setStroke(dp(3), accentColor())
     }
 
@@ -328,6 +328,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadApps() {
+        loading = true
         Thread {
             val pm = packageManager
             val found = LinkedHashMap<String, AppEntry>()
@@ -348,7 +349,7 @@ class MainActivity : Activity() {
                 if ((counts[it.label] ?: 0) > 1) it.copy(label = it.label +
                     (if (it.pkg.endsWith(".tv")) " TV" else " · " + it.pkg.substringAfterLast('.'))) else it
             }.sortedBy { it.label.lowercase() }
-            runOnUiThread { apps.clear(); apps.addAll(list); layoutPage() }
+            runOnUiThread { apps.clear(); apps.addAll(list); loading = false; layoutPage() }
         }.start()
     }
 
@@ -447,11 +448,18 @@ class MainActivity : Activity() {
         if (!prefs.getBoolean("weather_enabled", true)) { weather.visibility = View.GONE; return }
         weather.visibility = View.VISIBLE
         val d = WeatherRepo.load(this)
-        weather.text = if (d == null) "Погода" else "${d.city} ${d.temp}° ${WeatherRepo.icon(d.code)}"
+        if (d != null) weather.text = "${d.city} ${d.temp}° ${WeatherRepo.icon(d.code)}"
+        else {
+            val last = prefs.getString("weather_last_text", null)
+            if (!last.isNullOrBlank()) weather.text = last
+        }
         val interval = prefs.getInt("weather_interval", 30).coerceAtLeast(30) * 60_000L
         if (System.currentTimeMillis() - WeatherRepo.updated(this) > interval) {
             WeatherRepo.refresh(this, prefs.getString("weather_city", "Шелехов")) { data ->
-                if (data != null) runOnUiThread { weather.text = "${data.city} ${data.temp}° ${WeatherRepo.icon(data.code)}" }
+                if (data != null) runOnUiThread {
+                    weather.text = "${data.city} ${data.temp}° ${WeatherRepo.icon(data.code)}"
+                    prefs.edit().putString("weather_last_text", weather.text.toString()).apply()
+                }
             }
         }
     }
