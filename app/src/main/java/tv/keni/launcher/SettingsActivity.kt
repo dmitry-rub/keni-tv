@@ -1,0 +1,227 @@
+package tv.keni.launcher
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+class SettingsActivity : Activity() {
+
+    private var dark = true
+    private var root: LinearLayout? = null
+
+    private data class AppItem(val pkg: String, val label: String)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val p = getSharedPreferences("keni", MODE_PRIVATE)
+        dark = p.getBoolean("dark", true)
+        build()
+    }
+
+    private fun build() {
+        val p = getSharedPreferences("keni", MODE_PRIVATE)
+        val bg = if (dark) Color.parseColor("#08111F") else Color.parseColor("#F7FAFF")
+        val fg = if (dark) Color.parseColor("#EAF2FF") else Color.parseColor("#10203A")
+        val muted = if (dark) Color.parseColor("#93A7C4") else Color.parseColor("#5B6B82")
+        val accent = if (dark) Color.parseColor("#4DE2C5") else Color.parseColor("#0E9F8A")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(48), dp(24), dp(48), dp(24))
+            setBackgroundColor(bg)
+        }
+        this.root = root
+        root.addView(TextView(this).apply {
+            text = "Настройки KENI TV"
+            textSize = 30f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(fg)
+        })
+        root.addView(TextView(this).apply {
+            text = "Нажми BACK, чтобы вернуться"
+            textSize = 14f
+            setTextColor(muted)
+            setPadding(0, dp(2), 0, dp(14))
+        })
+
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rows.addView(row("Тема", if (dark) "Тёмная" else "Светлая", fg, muted, accent) {
+            p.edit().putBoolean("dark", !dark).apply()
+            bump()
+            recreate()
+        })
+        rows.addView(row("Размер плиток", "${p.getInt("columns", 4)} колонки", fg, muted, accent) {
+            val options = arrayOf("3 — крупные", "4 — средние", "5 — мелкие")
+            AlertDialog.Builder(this).setTitle("Плитки")
+                .setItems(options) { _, i ->
+                    p.edit().putInt("columns", i + 3).apply()
+                    bump()
+                    build()
+                }.show()
+        })
+        rows.addView(row("Сортировка", if (p.getBoolean("sort_fav", true)) "Избранное сверху" else "По имени", fg, muted, accent) {
+            p.edit().putBoolean("sort_fav", !p.getBoolean("sort_fav", true)).apply()
+            bump()
+            build()
+        })
+        rows.addView(row("Обои", "Пресет ${p.getInt("wallpaper", 0) + 1} / свой файл", fg, muted, accent) {
+            val options = arrayOf("Пресет 1", "Пресет 2", "Пресет 3", "Пресет 4", "Выбрать файл", "Сбросить")
+            AlertDialog.Builder(this).setTitle("Обои")
+                .setItems(options) { _, i ->
+                    if (i < 4) {
+                        p.edit().putInt("wallpaper", i).remove("wallpaper_uri").apply()
+                        bump(); build()
+                    } else if (i == 4) {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                        startActivityForResult(intent, 42)
+                    } else {
+                        p.edit().putInt("wallpaper", 0).remove("wallpaper_uri").apply()
+                        bump(); build()
+                    }
+                }.show()
+        })
+        rows.addView(row("Автозапуск", p.getString("autostart", "Выключен") ?: "Выключен", fg, muted, accent) {
+            chooseAutostart(p)
+        })
+        rows.addView(row("Скрытые приложения", "${p.getStringSet("hidden", emptySet())?.size ?: 0}", fg, muted, accent) {
+            chooseHidden(p)
+        })
+        rows.addView(row("Сброс настроек", "Вернуть по умолчанию", fg, muted, accent) {
+            AlertDialog.Builder(this).setTitle("Сброс").setMessage("Сбросить тему, плитки, избранное и скрытые?")
+                .setPositiveButton("Сбросить") { _, _ ->
+                    p.edit().clear().apply()
+                    bump()
+                    recreate()
+                }.setNegativeButton("Отмена", null).show()
+        })
+
+        val scroll = ScrollView(this).apply { addView(rows) }
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+    }
+
+    private fun row(title: String, value: String, fg: Int, muted: Int, accent: Int, onClick: () -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = box(accent, false)
+            setOnClickListener { onClick() }
+            setOnFocusChangeListener { v, has -> v.background = box(accent, has) }
+        }
+        row.addView(TextView(this).apply {
+            text = title
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(fg)
+            width = dp(360)
+        })
+        row.addView(TextView(this).apply {
+            text = value
+            textSize = 17f
+            setTextColor(muted)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        params.setMargins(0, dp(5), 0, dp(5))
+        row.layoutParams = params
+        return row
+    }
+
+    private fun box(accent: Int, focused: Boolean): android.graphics.drawable.GradientDrawable {
+        val d = android.graphics.drawable.GradientDrawable()
+        d.cornerRadius = dp(16).toFloat()
+        d.setColor(if (dark) Color.parseColor(if (focused) "#1E3A5C" else "#14243C")
+                   else Color.parseColor(if (focused) "#DCEEFF" else "#FFFFFF"))
+        d.setStroke(dp(if (focused) 3 else 1), if (focused) accent else
+            (if (dark) Color.parseColor("#28405F") else Color.parseColor("#C9D8EA")))
+        return d
+    }
+
+    private fun apps(): List<AppItem> {
+        val pm = packageManager
+        val found = LinkedHashMap<String, AppItem>()
+        for (q in listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))) {
+            try {
+                for (ri in pm.queryIntentActivities(q, 0)) {
+                    val pkg = ri.activityInfo.packageName
+                    if (pkg == packageName || found.containsKey(pkg)) continue
+                    found[pkg] = AppItem(pkg, ri.loadLabel(pm).toString())
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return found.values.sortedBy { it.label.lowercase() }
+    }
+
+    private fun chooseAutostart(p: android.content.SharedPreferences) {
+        val list = apps()
+        val labels = ArrayList<String>()
+        labels.add("Выключен")
+        list.forEach { labels.add(it.label) }
+        AlertDialog.Builder(this).setTitle("Автозапуск при включении")
+            .setItems(labels.toTypedArray()) { _, i ->
+                if (i == 0) p.edit().remove("autostart_name").remove("autostart").apply()
+                else p.edit().putString("autostart", list[i - 1].pkg)
+                    .putString("autostart_name", list[i - 1].label).apply()
+                bump(); build()
+            }.show()
+    }
+
+    private fun chooseHidden(p: android.content.SharedPreferences) {
+        val list = apps()
+        val hidden = p.getStringSet("hidden", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val checked = BooleanArray(list.size) { list[it].pkg in hidden }
+        val labels = list.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Скрыть приложения")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                if (isChecked) hidden.add(list[which].pkg) else hidden.remove(list[which].pkg)
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
+                p.edit().putStringSet("hidden", hidden).apply()
+                bump(); build()
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42 && resultCode == RESULT_OK && data?.data != null) {
+            val uri = data.data!!
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+            }
+            getSharedPreferences("keni", MODE_PRIVATE).edit()
+                .putString("wallpaper_uri", uri.toString()).apply()
+            bump()
+            build()
+        }
+    }
+
+    private fun bump() {
+        val p = getSharedPreferences("keni", MODE_PRIVATE)
+        p.edit().putInt("rev", p.getInt("rev", 0) + 1).apply()
+        Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+}
