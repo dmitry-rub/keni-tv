@@ -39,7 +39,7 @@ class WeatherActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(body("Обновить", accent) { refresh(true) })
+        root.addView(body("Обновить", accent))
         root.addView(TextView(this).apply {
             text = "Нажми BACK, чтобы вернуться"; textSize = 13f; setTextColor(accent)
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)

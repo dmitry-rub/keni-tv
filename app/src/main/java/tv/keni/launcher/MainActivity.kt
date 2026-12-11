@@ -31,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -484,6 +485,8 @@ class MainActivity : Activity() {
             chip.setTextColor(if (id == category && dark) Color.parseColor("#04120A") else textColor())
         }
     }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private fun bumpRev() { rev = prefs.getInt("rev", 0) + 1; prefs.edit().putInt("rev", rev).apply() }
 
