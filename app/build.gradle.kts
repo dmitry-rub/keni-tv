@@ -11,8 +11,8 @@ android {
         applicationId = "tv.keni.launcher"
         minSdk = 28
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.6.2"
+        versionCode = 13
+        versionName = "0.7"
     }
 
     buildTypes {

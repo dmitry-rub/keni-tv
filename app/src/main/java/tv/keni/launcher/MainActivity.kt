@@ -248,6 +248,8 @@ class MainActivity : Activity() {
                     for (ri in pm.queryIntentActivities(query, 0)) {
                         val pkg = ri.activityInfo.packageName
                         if (pkg == packageName || found.containsKey(pkg)) continue
+                        if (pkg in setOf("com.android.tv.settings", "com.tcl.settings",
+                                "com.android.settings", "com.google.android.tv.settings")) continue
                         val ai = ri.activityInfo
                         val appInfo = ai.applicationInfo
                         var banner: Drawable? = null
@@ -416,7 +418,8 @@ class MainActivity : Activity() {
                 if (has) prefs.edit().putString("last_focus", app.pkg).apply()
             }
         }
-        if (app.banner != null) {
+        val showBanner = prefs.getString("appearance", "banners") == "banners" && app.banner != null
+        if (showBanner) {
             tile.addView(ImageView(this).apply {
                 setImageDrawable(app.banner)
                 scaleType = ImageView.ScaleType.FIT_CENTER

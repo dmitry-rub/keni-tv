@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 class SettingsActivity : Activity() {
 
@@ -26,6 +27,12 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val p = getSharedPreferences("keni", MODE_PRIVATE)
+        val test = intent.getStringExtra("keni_test")
+        if (test != null) {
+            val f = File(getExternalFilesDir(null), "keni-settings.json")
+            if (test == "export") exportPrefs(android.net.Uri.fromFile(f)) else importPrefs(android.net.Uri.fromFile(f))
+            finish(); return
+        }
         dark = when (p.getString("theme_mode", "auto")) {
             "dark" -> true
             "light" -> false
@@ -69,6 +76,10 @@ class SettingsActivity : Activity() {
             }
             p.edit().putString("theme_mode", next).apply()
             bump(); recreate()
+        })
+        rows.addView(row("Оформление приложений", if (p.getString("appearance", "banners") == "banners") "Баннеры" else "Иконки", fg, muted, accent) {
+            p.edit().putString("appearance", if (p.getString("appearance", "banners") == "banners") "icons" else "banners").apply()
+            bump(); build()
         })
         rows.addView(row("Размер плиток", "${p.getInt("columns", 4)} колонки", fg, muted, accent) {
             val options = arrayOf("3 — крупные", "4 — средние", "5 — мелкие")
