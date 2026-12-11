@@ -125,6 +125,21 @@ class SettingsActivity : Activity() {
         rows.addView(row("Скрытые приложения", "${p.getStringSet("hidden", emptySet())?.size ?: 0}", fg, muted, accent) {
             chooseHidden(p)
         })
+        rows.addView(row("Погода", if (p.getBoolean("weather_enabled", true)) "Включена" else "Выключена", fg, muted, accent) {
+            p.edit().putBoolean("weather_enabled", !p.getBoolean("weather_enabled", true)).apply(); bump(); build()
+        })
+        rows.addView(row("Город", p.getString("weather_city", "Шелехов") ?: "Шелехов", fg, muted, accent) {
+            AlertDialog.Builder(this).setTitle("Город")
+                .setItems(WeatherRepo.cities.map { it.name }.toTypedArray()) { _, i ->
+                    p.edit().putString("weather_city", WeatherRepo.cities[i].name).apply(); bump(); build()
+                }.show()
+        })
+        rows.addView(row("Обновление погоды", "${p.getInt("weather_interval", 30)} мин", fg, muted, accent) {
+            AlertDialog.Builder(this).setTitle("Интервал")
+                .setItems(arrayOf("30 минут", "60 минут", "120 минут")) { _, i ->
+                    p.edit().putInt("weather_interval", listOf(30, 60, 120)[i]).apply(); bump(); build()
+                }.show()
+        })
         rows.addView(row("Пульт", "Спец. кнопки: сервис KENI", fg, muted, accent) {
             try { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
         })
@@ -231,8 +246,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun chooseHidden(p: android.content.SharedPreferences) {
-        val list = apps()
+        val installed = apps()
         val hidden = p.getStringSet("hidden", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val list = installed.toMutableList()
+        for (pkg in hidden) if (list.none { it.pkg == pkg }) list.add(AppItem(pkg, pkg))
         val checked = BooleanArray(list.size) { list[it].pkg in hidden }
         val labels = list.map { it.label }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Скрыть приложения")

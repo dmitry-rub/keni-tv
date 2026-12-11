@@ -5,7 +5,7 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.Bitmap
+import android.content.pm.ApplicationInfo
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
@@ -20,15 +20,14 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
-import android.util.LruCache
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
@@ -42,37 +41,30 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     private var dark = true
     private var category = "all"
-    private lateinit var root: LinearLayout
+    private var page = 0
+    private var tileSize = 0
+    private var pageSize = 0
+    private var cols = 4
+
     private lateinit var clock: TextView
     private lateinit var date: TextView
+    private lateinit var weather: TextView
     private lateinit var network: TextView
     private lateinit var favoritesHost: LinearLayout
-    private lateinit var gridContainer: LinearLayout
-    private lateinit var scrollView: ScrollView
-    private var rowPx = 0
+    private lateinit var gridHost: LinearLayout
+    private lateinit var pageInfo: TextView
+    private lateinit var prevBtn: TextView
+    private lateinit var nextBtn: TextView
     private val chips = mutableListOf<Pair<String, TextView>>()
     private val apps = mutableListOf<AppEntry>()
     private val handler = Handler(Looper.getMainLooper())
     private var rev = 0
     private var lastFocus = ""
-    private var currentRow = -1
-    private val bannerCache = LruCache<String, Drawable>(12)
-    private val bgNormal by lazy { tileDrawable(false, false) }
-    private val bgFocus by lazy { tileDrawable(true, false) }
-    private val bgFav by lazy { tileDrawable(false, true) }
-    private val bgFavFocus by lazy { tileDrawable(true, true) }
-    private val focusBorder by lazy { borderDrawable() }
 
-    private data class AppEntry(
-        val pkg: String,
-        val label: String,
-        val icon: Drawable,
-        val banner: Drawable?,
-        val component: ComponentName,
-    )
+    private data class AppEntry(val pkg: String, val label: String, val icon: Drawable, val component: ComponentName)
 
     private val ticker = object : Runnable {
-        override fun run() { updateClock(); updateNetwork(); handler.postDelayed(this, 30_000) }
+        override fun run() { updateClock(); updateNetwork(); updateWeather(); handler.postDelayed(this, 60_000) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,10 +73,11 @@ class MainActivity : Activity() {
         dark = isDarkNow()
         rev = prefs.getInt("rev", 0)
         lastFocus = prefs.getString("last_focus", "") ?: ""
+        cols = prefs.getInt("columns", 4).coerceIn(3, 6)
         hideSystemUi()
         buildUi()
         loadApps()
-        updateClock(); updateNetwork()
+        updateClock(); updateNetwork(); updateWeather()
         handler.post(ticker)
         autostartIfNeeded()
     }
@@ -92,12 +85,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume(); hideSystemUi()
         if (prefs.getInt("rev", 0) != rev) { recreate(); return }
-        if (apps.isEmpty()) loadApps() else renderAll()
-        updateNetwork()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUi()
+        if (apps.isEmpty()) loadApps() else { cols = prefs.getInt("columns", 4).coerceIn(3, 6); renderPage() }
+        updateNetwork(); updateWeather()
     }
 
     override fun onPause() {
@@ -105,107 +94,344 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUi() }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 
     // ---------------------------------------------------------------- UI
 
     private fun buildUi() {
-        root = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(48), dp(20), dp(48), dp(16))
+            setPadding(dp(48), dp(18), dp(48), dp(14))
             background = backgroundDrawable()
         }
         setContentView(root)
 
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(10))
-        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val timeBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        clock = TextView(this).apply { textSize = 40f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textColor()) }
-        date = TextView(this).apply { textSize = 14f; setTextColor(mutedColor()); setPadding(dp(16), 0, 0, dp(6)) }
+        clock = TextView(this).apply { textSize = 38f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textColor()) }
+        date = TextView(this).apply { textSize = 13f; setTextColor(mutedColor()); setPadding(dp(14), 0, 0, dp(5)) }
         timeBox.addView(clock); timeBox.addView(date)
         top.addView(timeBox)
         top.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        weather = TextView(this).apply {
+            textSize = 13f; setTextColor(textColor()); setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = chipDrawable(false, false)
+            setOnClickListener { startActivity(Intent(this@MainActivity, WeatherActivity::class.java)) }
+        }
+        top.addView(weather)
         network = TextView(this).apply {
-            textSize = 13f; gravity = Gravity.CENTER
-            setTextColor(textColor()); setPadding(dp(12), dp(6), dp(12), dp(6))
+            textSize = 13f; setTextColor(textColor()); setPadding(dp(10), dp(6), dp(10), dp(6))
             background = chipDrawable(false, false)
         }
-        top.addView(network)
-        top.addView(smallButton(themeIcon()) { cycleTheme() }, margin(dp(8)))
-        top.addView(smallButton("⚙") { startActivity(Intent(this, SettingsActivity::class.java)) }, margin(dp(8)))
-        root.addView(top, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        top.addView(network, margin(dp(8)))
+        top.addView(small(themeIcon()) { cycleTheme() }, margin(dp(8)))
+        top.addView(small("⚙") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }, margin(dp(8)))
+        root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         favoritesHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(favoritesHost, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(favoritesHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((id, label) in listOf(
-            "all" to "Все", "video" to "Видео", "tv" to "ТВ",
-            "games" to "Игры", "favorites" to "Избранное")) {
-            val chip = pill(label) { category = id; updateChips(); renderAll() }
+        for ((id, label) in listOf("all" to "Все", "video" to "Видео", "tv" to "ТВ", "games" to "Игры", "favorites" to "Избранное")) {
+            val chip = pill(label) { category = id; page = 0; updateChips(); renderPage() }
             chips.add(id to chip)
-            catRow.addView(chip, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(0, dp(2), dp(8), dp(6))
+            catRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dp(4), dp(8), dp(4))
             })
         }
-        val hscroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(catRow, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        root.addView(hscroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(catRow)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        gridContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2), 0, dp(12))
-        }
-        scrollView = ScrollView(this).apply {
-            isFillViewport = true; isVerticalScrollBarEnabled = false; clipToPadding = false
-            addView(gridContainer, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        root.addView(scrollView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        gridHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        root.addView(gridHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val footer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, 0)
-        }
+        val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         footer.addView(pill("HDMI / Входы") { openHdmi() })
-        footer.addView(pill("Диагностика") { startActivity(Intent(this, DiagnosticsActivity::class.java)) })
+        footer.addView(pill("Диагностика") { startActivity(Intent(this@MainActivity, DiagnosticsActivity::class.java)) })
         footer.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        prevBtn = pill("‹") { changePage(-1) }
+        pageInfo = TextView(this).apply {
+            textSize = 14f; setTextColor(mutedColor()); gravity = Gravity.CENTER
+            setPadding(dp(14), 0, dp(14), 0)
+        }
+        nextBtn = pill("›") { changePage(1) }
+        footer.addView(prevBtn); footer.addView(pageInfo); footer.addView(nextBtn)
         footer.addView(TextView(this).apply {
-            text = "KENI TV"; textSize = 14f; letterSpacing = 0.16f; setTextColor(mutedColor())
+            text = "KENI TV"; textSize = 13f; letterSpacing = 0.14f; setTextColor(mutedColor()); setPadding(dp(18), 0, 0, 0)
         })
-        root.addView(footer, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(footer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         updateChips()
+
+        renderFavorites()
+        gridHost.post { layoutPage() }
     }
 
-    private fun pill(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
-        text = label; textSize = 14f; gravity = Gravity.CENTER
-        setTextColor(textColor()); setPadding(dp(14), dp(7), dp(14), dp(7))
-        background = chipDrawable(false, false)
-        isFocusable = true; isFocusableInTouchMode = true
-        setOnClickListener { onClick() }
-        setOnFocusChangeListener { v, has -> v.background = chipDrawable(has, false) }
+    private fun renderFavorites() {
+        favoritesHost.removeAllViews()
+        val fav = favorites()
+        val list = apps.filter { it.pkg in fav && it.pkg !in hidden() }
+        if (list.isEmpty()) return
+        favoritesHost.addView(TextView(this).apply {
+            text = "ИЗБРАННОЕ"; textSize = 10f; letterSpacing = 0.16f
+            setTextColor(mutedColor()); setPadding(dp(4), 0, 0, dp(2))
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (app in list.take(8)) {
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isFocusableInTouchMode = true
+                setPadding(dp(8), dp(3), dp(12), dp(3))
+                background = chipDrawable(false, false)
+                setOnClickListener { launch(app) }
+                setOnLongClickListener { menu(app); true }
+                setOnFocusChangeListener { v, has -> v.background = chipDrawable(has, false) }
+            }
+            chip.addView(ImageView(this).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER },
+                LinearLayout.LayoutParams(dp(26), dp(26)))
+            chip.addView(TextView(this).apply {
+                text = app.label; textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                setTextColor(textColor()); setPadding(dp(8), 0, 0, 0)
+            }, LinearLayout.LayoutParams(dp(96), ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                setMargins(0, 0, dp(8), dp(2))
+            })
+        }
+        favoritesHost.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
     }
 
-    private fun smallButton(label: String, onClick: () -> Unit): TextView = pill(label, onClick).apply {
-        textSize = 18f; setPadding(dp(12), dp(4), dp(12), dp(4))
+    private fun layoutPage() {
+        if (gridHost.height <= 0 || gridHost.width <= 0) return
+        val gap = dp(8)
+        val maxW = (gridHost.width - gap * (cols + 1)) / cols
+        val maxH = (gridHost.height - gap * 3) / 2
+        tileSize = minOf(maxW, maxH).coerceAtLeast(dp(70))
+        pageSize = cols * 2
+        renderPage()
     }
 
-    private fun updateChips() {
-        for ((id, chip) in chips) {
-            chip.background = chipDrawable(chip.hasFocus(), id == category)
-            chip.setTextColor(if (id == category && dark) Color.parseColor("#04120A") else textColor())
+    private fun renderPage() {
+        if (pageSize == 0) { gridHost.post { layoutPage() }; return }
+        gridHost.removeAllViews()
+        val list = visibleApps()
+        if (list.isEmpty()) {
+            gridHost.addView(TextView(this).apply {
+                text = if (category == "favorites") "Избранное пусто: удерживай OK на плитке" else "Здесь пока нет приложений"
+                textSize = 17f; setTextColor(mutedColor())
+            }); return
+        }
+        val pages = maxOf(1, (list.size + pageSize - 1) / pageSize)
+        page = page.coerceIn(0, pages - 1)
+        pageInfo.text = "${page + 1} / $pages"
+        prevBtn.alpha = if (page > 0) 1f else 0.35f
+        nextBtn.alpha = if (page < pages - 1) 1f else 0.35f
+        val start = page * pageSize
+        val items = list.subList(start, minOf(start + pageSize, list.size))
+        val gap = dp(8)
+        var index = 0
+        while (index < items.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            var col = 0
+            while (col < cols && index < items.size) {
+                row.addView(tile(items[index++], rowIndex = page * 2 + (index - 1) / cols), LinearLayout.LayoutParams(tileSize, tileSize).apply {
+                    setMargins(gap / 2, gap / 2, gap / 2, gap / 2)
+                })
+                col++
+            }
+            gridHost.addView(row)
+        }
+        gridHost.post {
+            val target = lastFocus
+            var focusView: View? = null
+            for (r in 0 until gridHost.childCount) {
+                val row = gridHost.getChildAt(r) as? LinearLayout ?: continue
+                for (i in 0 until row.childCount) {
+                    val v = row.getChildAt(i)
+                    if (v.tag == target) focusView = v
+                }
+            }
+            focusView?.requestFocus() ?: (gridHost.getChildAt(0) as? LinearLayout)?.getChildAt(0)?.requestFocus()
+        }
+    }
+
+    private fun tile(app: AppEntry, rowIndex: Int): View {
+        val fav = app.pkg in favorites()
+        val t = FrameLayout(this).apply {
+            isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
+            background = tileDrawable(false, fav)
+            setOnClickListener { launch(app) }
+            setOnLongClickListener { menu(app); true }
+            setOnFocusChangeListener { v, has ->
+                v.background = tileDrawable(has, fav)
+                if (has) lastFocus = app.pkg
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (app == visibleApps().lastOrNull()) { changePage(1); true } else false
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (app == visibleApps().firstOrNull()) { changePage(-1); true } else false
+                    else -> false
+                } else false
+            }
+        }
+        t.addView(ImageView(this).apply {
+            setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER
+        }, FrameLayout.LayoutParams(tileSize * 55 / 100, tileSize * 55 / 100, Gravity.CENTER).apply {
+            topMargin = -tileSize / 12
+        })
+        t.addView(TextView(this).apply {
+            text = (if (fav) "★ " else "") + app.label
+            textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER; setTextColor(textColor())
+            setPadding(dp(4), 0, dp(4), dp(6))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        return t
+    }
+
+    private fun visibleApps(): List<AppEntry> {
+        val hidden = hidden(); val fav = favorites(); val mode = prefs.getString("sort_mode", "favorites")
+        var list = apps.filter { it.pkg !in hidden }
+        if (category == "favorites") list = list.filter { it.pkg in fav }
+        else if (category != "all") list = list.filter { categoryOf(it.pkg) == category }
+        return when (mode) {
+            "manual" -> { val order = order(); list.sortedBy { order.indexOf(it.pkg).let { i -> if (i < 0) Int.MAX_VALUE else i } } }
+            "name" -> list.sortedBy { it.label.lowercase() }
+            else -> list.sortedWith(compareByDescending<AppEntry> { it.pkg in fav }.thenBy { it.label.lowercase() })
+        }
+    }
+
+    private fun changePage(delta: Int) {
+        val count = maxOf(1, (visibleApps().size + pageSize - 1) / pageSize)
+        val next = (page + delta).coerceIn(0, count - 1)
+        if (next != page) { page = next; renderPage() }
+    }
+
+    private fun loadApps() {
+        Thread {
+            val pm = packageManager
+            val found = LinkedHashMap<String, AppEntry>()
+            for (q in listOf(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))) {
+                try {
+                    for (ri in pm.queryIntentActivities(q, 0)) {
+                        val pkg = ri.activityInfo.packageName
+                        if (pkg == packageName || found.containsKey(pkg)) continue
+                        if (pkg in setOf("com.android.tv.settings", "com.tcl.settings", "com.android.settings")) continue
+                        found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString(), ri.loadIcon(pm),
+                            ComponentName(pkg, ri.activityInfo.name))
+                    }
+                } catch (_: Exception) {}
+            }
+            val counts = found.values.groupingBy { it.label }.eachCount()
+            val list = found.values.map {
+                if ((counts[it.label] ?: 0) > 1) it.copy(label = it.label +
+                    (if (it.pkg.endsWith(".tv")) " TV" else " · " + it.pkg.substringAfterLast('.'))) else it
+            }.sortedBy { it.label.lowercase() }
+            runOnUiThread { apps.clear(); apps.addAll(list); layoutPage() }
+        }.start()
+    }
+
+    private fun menu(app: AppEntry) {
+        val fav = app.pkg in favorites()
+        val items = arrayOf("Открыть", if (fav) "Убрать из избранного" else "В избранное",
+            "Скрыть", "Переместить влево", "Переместить вправо", "Информация", "Удалить приложение")
+        AlertDialog.Builder(this).setTitle(app.label).setItems(items) { _, i ->
+            when (i) {
+                0 -> launch(app)
+                1 -> { val s = favorites(); if (fav) s.remove(app.pkg) else s.add(app.pkg); prefs.edit().putStringSet("favorites", s).apply() }
+                2 -> { val s = hidden(); s.add(app.pkg); prefs.edit().putStringSet("hidden", s).apply(); page = 0 }
+                3 -> move(app.pkg, -1)
+                4 -> move(app.pkg, 1)
+                5 -> openInfo(app.pkg)
+                6 -> uninstall(app)
+            }
+            bumpRev(); renderFavorites(); gridHost.post { layoutPage() }
+        }.show()
+    }
+
+    private fun uninstall(app: AppEntry) {
+        if (app.pkg == packageName || app.pkg in CRITICAL) { toast("Удаление запрещено"); return }
+        val ai = try { packageManager.getApplicationInfo(app.pkg, 0) } catch (_: Exception) { null }
+        if (ai != null && (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0) {
+            toast("Системное приложение: доступна только информация")
+            openInfo(app.pkg); return
+        }
+        try { startActivityForResult(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")), 91) }
+        catch (_: Exception) { toast("Удаление недоступно") }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 91) {
+            val installed = packageManager.getInstalledPackages(0).map { it.packageName }.toSet()
+            val f = favorites(); f.retainAll(installed); val h = hidden(); h.retainAll(installed)
+            val o = order().filter { it in installed }
+            prefs.edit().putStringSet("favorites", f).putStringSet("hidden", h)
+                .putString("order", o.joinToString("\n")).apply()
+            apps.removeAll { it.pkg !in installed }
+            renderFavorites(); gridHost.post { layoutPage() }
+        }
+    }
+
+    private fun move(pkg: String, delta: Int) {
+        val list = order().ifEmpty { apps.map { it.pkg } }.toMutableList()
+        for (p in apps.map { it.pkg }) if (p !in list) list.add(p)
+        val i = list.indexOf(pkg); val j = (i + delta).coerceIn(0, list.size - 1)
+        if (i >= 0 && i != j) { val t = list[i]; list[i] = list[j]; list[j] = t }
+        prefs.edit().putString("order", list.joinToString("\n")).putString("sort_mode", "manual").apply()
+    }
+
+    private fun openInfo(pkg: String) {
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+        catch (_: Exception) { toast("Информация недоступна") }
+    }
+
+    private fun categoryOf(pkg: String): String {
+        val p = pkg.lowercase(Locale.ROOT)
+        return when {
+            p.contains("youtube") || p.contains("kinopoisk") || p.contains("okko") || p.contains("ivi") ||
+                p.contains("start") || p.contains("rutube") || p.contains("vk") || p.contains("premier") ||
+                p.contains("zona") || p.contains("netflix") || p.contains("amazon") || p.contains("ttktv") ||
+                p.contains("tv1") || p.contains("rt.video") || p.contains("wink") -> "video"
+            p.contains("tcl.tv") || p.contains("tvinput") || p.contains("dtv") || p.contains("live") -> "tv"
+            p.contains("game") -> "games"
+            else -> "other"
+        }
+    }
+
+    private fun launch(app: AppEntry) {
+        try { startActivity(Intent(Intent.ACTION_MAIN).apply { component = app.component; addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+        catch (_: Exception) { toast("Не удалось открыть ${app.label}") }
+    }
+
+    private fun launchPackage(pkg: String) {
+        try { packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { startActivity(it) } } catch (_: Exception) {}
+    }
+
+    private fun autostartIfNeeded() {
+        val pkg = prefs.getString("autostart", null) ?: return
+        handler.postDelayed({ launchPackage(pkg) }, 5000)
+    }
+
+    private fun openHdmi() {
+        for (i in listOf(Intent().setComponent(ComponentName("com.tcl.suspension", "com.tcl.suspension.ui.main.MainActivity")),
+            Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings")),
+            Intent(Settings.ACTION_SETTINGS))) {
+            try { startActivity(i); return } catch (_: Exception) {}
+        }
+        toast("Не удалось открыть входы")
+    }
+
+    private fun updateWeather() {
+        if (!prefs.getBoolean("weather_enabled", true)) { weather.visibility = View.GONE; return }
+        weather.visibility = View.VISIBLE
+        val d = WeatherRepo.load(this)
+        weather.text = if (d == null) "Погода" else "${d.city} ${d.temp}° ${WeatherRepo.icon(d.code)}"
+        val interval = prefs.getInt("weather_interval", 30).coerceAtLeast(30) * 60_000L
+        if (System.currentTimeMillis() - WeatherRepo.updated(this) > interval) {
+            WeatherRepo.refresh(this, prefs.getString("weather_city", "Шелехов")) { data ->
+                if (data != null) runOnUiThread { weather.text = "${data.city} ${data.temp}° ${WeatherRepo.icon(data.code)}" }
+            }
         }
     }
 
@@ -222,7 +448,6 @@ class MainActivity : Activity() {
             caps == null -> "Нет сети"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Моб."
             else -> "Сеть"
         }
         val online = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -230,312 +455,40 @@ class MainActivity : Activity() {
         network.setTextColor(if (online) accentColor() else mutedColor())
     }
 
-    private fun themeIcon(): String = when (prefs.getString("theme_mode", "auto")) {
-        "dark" -> "☾"; "light" -> "☀"; else -> "A"
-    }
+    private fun hidden(): MutableSet<String> = prefs.getStringSet("hidden", emptySet<String>())?.toMutableSet() ?: mutableSetOf()
+    private fun favorites(): MutableSet<String> = prefs.getStringSet("favorites", emptySet<String>())?.toMutableSet() ?: mutableSetOf()
+    private fun order(): List<String> = prefs.getString("order", "")?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
 
+    private fun themeIcon() = when (prefs.getString("theme_mode", "auto")) { "dark" -> "☾"; "light" -> "☀"; else -> "A" }
     private fun cycleTheme() {
-        val next = when (prefs.getString("theme_mode", "auto")) {
-            "auto" -> "dark"; "dark" -> "light"; else -> "auto"
-        }
-        prefs.edit().putString("theme_mode", next).apply()
-        bumpRev(); recreate()
+        val next = when (prefs.getString("theme_mode", "auto")) { "auto" -> "dark"; "dark" -> "light"; else -> "auto" }
+        prefs.edit().putString("theme_mode", next).apply(); bumpRev(); recreate()
     }
 
-    // ---------------------------------------------------------------- apps
-
-    private fun loadApps() {
-        Thread {
-            val pm = packageManager
-            val found = LinkedHashMap<String, AppEntry>()
-            var banners = 0
-            for (query in listOf(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))) {
-                try {
-                    for (ri in pm.queryIntentActivities(query, 0)) {
-                        val pkg = ri.activityInfo.packageName
-                        if (pkg == packageName || found.containsKey(pkg)) continue
-                        if (pkg in setOf("com.android.tv.settings", "com.tcl.settings",
-                                "com.android.settings", "com.google.android.tv.settings")) continue
-                        val ai = ri.activityInfo
-                        val appInfo = ai.applicationInfo
-                        var banner: Drawable? = null
-                        if (banners < 6) {
-                            try {
-                                val res = if (ai.banner != 0) ai.banner else appInfo.banner
-                                if (res != 0) {
-                                    banner = pm.getDrawable(pkg, res, appInfo)
-                                    if (banner != null) { bannerCache.put(pkg, banner); banners++ }
-                                }
-                            } catch (_: Exception) {
-                            }
-                        }
-                        found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString(),
-                            ri.loadIcon(pm), banner, ComponentName(pkg, ai.name))
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            val counts = found.values.groupingBy { it.label }.eachCount()
-            val list = found.values.map {
-                if ((counts[it.label] ?: 0) > 1) {
-                    val suffix = if (it.pkg.endsWith(".tv")) " TV" else " · " + it.pkg.substringAfterLast('.')
-                    it.copy(label = it.label + suffix)
-                } else it
-            }.sortedBy { it.label.lowercase(Locale.getDefault()) }
-            runOnUiThread { apps.clear(); apps.addAll(list); renderAll() }
-        }.start()
+    private fun pill(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label; textSize = 14f; gravity = Gravity.CENTER
+        setTextColor(textColor()); setPadding(dp(12), dp(6), dp(12), dp(6))
+        background = chipDrawable(false, false)
+        isFocusable = true; isFocusableInTouchMode = true
+        setOnClickListener { onClick() }
+        setOnFocusChangeListener { v, has -> v.background = chipDrawable(has, false) }
     }
 
-    private fun hidden(): MutableSet<String> =
-        prefs.getStringSet("hidden", emptySet())?.toMutableSet() ?: mutableSetOf()
-
-    private fun favorites(): MutableSet<String> =
-        prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
-
-    private fun order(): MutableList<String> =
-        prefs.getString("order", "")?.split('\n')?.filter { it.isNotBlank() }?.toMutableList()
-            ?: mutableListOf()
-
-    private fun saveOrder(list: List<String>) {
-        prefs.edit().putString("order", list.joinToString("\n")).apply()
+    private fun small(label: String, onClick: () -> Unit): TextView = pill(label, onClick).apply {
+        textSize = 18f; setPadding(dp(10), dp(3), dp(10), dp(3))
     }
 
-    private fun sortedApps(): List<AppEntry> {
-        val hidden = hidden(); val fav = favorites(); val mode = prefs.getString("sort_mode", "favorites")
-        var list = apps.filter { it.pkg !in hidden }
-        if (category != "all" && category != "favorites") list = list.filter { categoryOf(it.pkg) == category }
-        if (category == "favorites") list = list.filter { it.pkg in fav }
-        return when (mode) {
-            "manual" -> {
-                val idx = order().withIndex().associate { it.value to it.index }
-                list.sortedBy { idx[it.pkg] ?: Int.MAX_VALUE }
-            }
-            "name" -> list.sortedBy { it.label.lowercase() }
-            else -> list.sortedWith(compareByDescending<AppEntry> { it.pkg in fav }.thenBy { it.label.lowercase() })
+    private fun updateChips() {
+        for ((id, chip) in chips) {
+            chip.background = chipDrawable(chip.hasFocus(), id == category)
+            chip.setTextColor(if (id == category && dark) Color.parseColor("#04120A") else textColor())
         }
     }
-
-    private fun renderAll() {
-        renderFavorites()
-        renderGrid()
-    }
-
-    private fun renderFavorites() {
-        favoritesHost.removeAllViews()
-        val fav = favorites()
-        val list = apps.filter { it.pkg in fav }
-        if (list.isEmpty()) return
-        favoritesHost.addView(TextView(this).apply {
-            text = "ИЗБРАННОЕ"; textSize = 11f; letterSpacing = 0.16f
-            setTextColor(mutedColor()); setPadding(dp(4), 0, 0, dp(4))
-        })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (app in list.take(8)) {
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; isFocusableInTouchMode = true
-                setPadding(dp(10), dp(5), dp(14), dp(5))
-                background = bgFav
-                setOnClickListener { launch(app) }
-                setOnLongClickListener { showAppMenu(app); true }
-                setOnFocusChangeListener { v, has -> v.background = if (has) bgFavFocus else bgFav }
-            }
-            tile.addView(ImageView(this).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER },
-                LinearLayout.LayoutParams(dp(30), dp(30)))
-            tile.addView(TextView(this).apply {
-                text = app.label; textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                setTextColor(textColor()); setPadding(dp(8), 0, 0, 0)
-            }, LinearLayout.LayoutParams(dp(100), ViewGroup.LayoutParams.WRAP_CONTENT))
-            row.addView(tile, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)).apply {
-                setMargins(0, 0, dp(8), dp(4))
-            })
-        }
-        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
-        favoritesHost.addView(hs, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-
-    private fun renderGrid() {
-        gridContainer.removeAllViews()
-        currentRow = -1
-        val list = sortedApps()
-        if (list.isEmpty()) {
-            gridContainer.addView(TextView(this).apply {
-                text = if (category == "favorites") "Избранное пусто: удерживай OK на плитке" else "Здесь пока нет приложений"
-                textSize = 17f; setTextColor(mutedColor()); setPadding(dp(6), dp(24), 0, 0)
-            })
-            return
-        }
-        val columns = prefs.getInt("columns", 4).coerceIn(3, 5)
-        val screenW = resources.displayMetrics.widthPixels
-        var tileW = (screenW - dp(96) - dp(8) * columns) / columns
-        if (columns == 3) tileW = minOf(tileW, dp(520))
-        val tileH = tileW * 9 / 16
-        rowPx = tileH + dp(8)
-        var index = 0
-        while (index < list.size) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            var col = 0
-            while (col < columns && index < list.size) {
-                val app = list[index++]
-                row.addView(appTile(app, tileH, gridContainer.childCount), LinearLayout.LayoutParams(0, tileH, 1f).apply {
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                })
-                col++
-            }
-            while (col < columns) {
-                row.addView(Space(this), LinearLayout.LayoutParams(0, tileH, 1f))
-                col++
-            }
-            gridContainer.addView(row)
-        }
-        scrollView.post {
-            if (rowPx > 0) {
-                scrollView.layoutParams.height = rowPx * 2
-                scrollView.requestLayout()
-            }
-            scrollView.post {
-                val last = lastFocus.ifBlank { null }
-                var target: View? = null
-                var targetRow = 0
-                for (r in 0 until gridContainer.childCount) {
-                    val rowView = gridContainer.getChildAt(r) as? LinearLayout ?: continue
-                    for (i in 0 until rowView.childCount) {
-                        val v = rowView.getChildAt(i)
-                        if (last != null && v.tag == last) { target = v; targetRow = r }
-                    }
-                }
-                val row = (target ?: (gridContainer.getChildAt(0) as? LinearLayout)?.getChildAt(0))
-                if (target != null) scrollView.scrollTo(0, targetRow * rowPx)
-                row?.requestFocus()
-            }
-        }
-    }
-
-    private fun appTile(app: AppEntry, tileH: Int, rowIndex: Int): View {
-        val fav = app.pkg in favorites()
-        val tile = FrameLayout(this).apply {
-            isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
-            background = if (fav) bgFav else bgNormal
-            setOnClickListener { launch(app) }
-            setOnLongClickListener { showAppMenu(app); true }
-            setOnFocusChangeListener { v, has ->
-                v.background = when { has && fav -> bgFavFocus; has -> bgFocus; fav -> bgFav; else -> bgNormal }
-                if (has) {
-                    lastFocus = app.pkg
-                    if (rowIndex != currentRow) { currentRow = rowIndex; snapToRow(rowIndex) }
-                }
-            }
-        }
-        val showBanner = prefs.getString("appearance", "banners") == "banners" && app.banner != null
-        if (showBanner) {
-            tile.addView(ImageView(this).apply {
-                setImageDrawable(app.banner)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(4), dp(4), dp(4), dp(4))
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        } else {
-            tile.addView(ImageView(this).apply {
-                setImageDrawable(app.icon)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, FrameLayout.LayoutParams(tileH * 45 / 100, tileH * 45 / 100, Gravity.CENTER))
-            tile.addView(TextView(this).apply {
-                text = (if (fav) "★ " else "") + app.label
-                textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                setTextColor(textColor()); setPadding(dp(8), dp(4), dp(8), dp(4))
-                setShadowLayer(5f, 0f, 1f, if (dark) Color.BLACK else Color.WHITE)
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        }
-        return tile
-    }
-
-    private fun snapToRow(row: Int) {
-        if (rowPx <= 0) return
-        val maxRow = maxOf(0, gridContainer.childCount - 2)
-        scrollView.scrollTo(0, row.coerceIn(0, maxRow) * rowPx)
-    }
-
-    private fun showAppMenu(app: AppEntry) {
-        val fav = app.pkg in favorites()
-        val items = arrayOf(
-            if (fav) "Убрать из избранного" else "В избранное",
-            "Скрыть приложение",
-            "Переместить влево",
-            "Переместить вправо",
-            "Открыть")
-        AlertDialog.Builder(this).setTitle(app.label).setItems(items) { _, i ->
-            when (i) {
-                0 -> { val s = favorites(); if (fav) s.remove(app.pkg) else s.add(app.pkg); prefs.edit().putStringSet("favorites", s).apply() }
-                1 -> { val s = hidden(); s.add(app.pkg); prefs.edit().putStringSet("hidden", s).apply() }
-                2 -> move(app.pkg, -1)
-                3 -> move(app.pkg, 1)
-                4 -> launch(app)
-            }
-            bumpRev(); renderAll()
-        }.show()
-    }
-
-    private fun move(pkg: String, delta: Int) {
-        val list = order().ifEmpty { apps.map { it.pkg } }.toMutableList()
-        for (p in apps.map { it.pkg }) if (p !in list) list.add(p)
-        val i = list.indexOf(pkg); val j = (i + delta).coerceIn(0, list.size - 1)
-        if (i >= 0 && i != j) { val t = list[i]; list[i] = list[j]; list[j] = t }
-        saveOrder(list)
-        prefs.edit().putString("sort_mode", "manual").apply()
-    }
-
-    private fun categoryOf(pkg: String): String {
-        val p = pkg.lowercase(Locale.ROOT)
-        return when {
-            p.contains("youtube") || p.contains("kinopoisk") || p.contains("okko") ||
-                p.contains("ivi") || p.contains("start") || p.contains("rutube") ||
-                p.contains("vk") || p.contains("premier") || p.contains("zona") ||
-                p.contains("netflix") || p.contains("amazon") || p.contains("ttktv") ||
-                p.contains("tv1") || p.contains("rt.video") || p.contains("more.tv") ||
-                p.contains("wink") || p.contains("amediateka") -> "video"
-            p.contains("tcl.tv") || p.contains("tvinput") || p.contains("dtv") ||
-                p.contains("live") || p.contains("tuner") -> "tv"
-            p.contains("game") -> "games"
-            else -> "other"
-        }
-    }
-
-    private fun launch(app: AppEntry) {
-        try {
-            startActivity(Intent(Intent.ACTION_MAIN).apply { component = app.component; addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
-        } catch (_: Exception) { toast("Не удалось открыть ${app.label}") }
-    }
-
-    private fun launchPackage(pkg: String) {
-        try { packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { startActivity(it) } } catch (_: Exception) {}
-    }
-
-    private fun autostartIfNeeded() {
-        val pkg = prefs.getString("autostart", null) ?: return
-        handler.postDelayed({ launchPackage(pkg) }, 5000)
-    }
-
-    private fun openHdmi() {
-        for (intent in listOf(
-            Intent().setComponent(ComponentName("com.tcl.suspension", "com.tcl.suspension.ui.main.MainActivity")),
-            Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings")),
-            Intent(Settings.ACTION_SETTINGS))) {
-            try { startActivity(intent); return } catch (_: Exception) {}
-        }
-        toast("Не удалось открыть входы")
-    }
-
-    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private fun bumpRev() { rev = prefs.getInt("rev", 0) + 1; prefs.edit().putInt("rev", rev).apply() }
 
-    // ---------------------------------------------------------------- look
-
     private fun isDarkNow(): Boolean = when (prefs.getString("theme_mode", "auto")) {
-        "dark" -> true
-        "light" -> false
+        "dark" -> true; "light" -> false
         else -> { val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY); h < 7 || h >= 22 }
     }
 
@@ -546,20 +499,14 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
     }
 
-    private fun textColor(): Int = if (dark) Color.parseColor("#F2F7FF") else Color.parseColor("#0B1526")
-    private fun mutedColor(): Int = if (dark) Color.parseColor("#9DB0CC") else Color.parseColor("#4A5A70")
-    private fun accentColor(): Int = if (dark) Color.parseColor("#4DE2C5") else Color.parseColor("#0B7A6B")
+    private fun textColor() = if (dark) Color.parseColor("#F2F7FF") else Color.parseColor("#0B1526")
+    private fun mutedColor() = if (dark) Color.parseColor("#9DB0CC") else Color.parseColor("#4A5A70")
+    private fun accentColor() = if (dark) Color.parseColor("#4DE2C5") else Color.parseColor("#0B7A6B")
 
     private fun backgroundDrawable(): Drawable {
         prefs.getString("wallpaper_uri", null)?.let { uri ->
             try {
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, opts) }
-                var sample = 1
-                while (opts.outWidth / sample > 1920 || opts.outHeight / sample > 1080) sample *= 2
-                val bmp = contentResolver.openInputStream(Uri.parse(uri))?.use {
-                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-                }
+                val bmp = contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
                 if (bmp != null) return BitmapDrawable(resources, bmp)
             } catch (_: Exception) {}
         }
@@ -573,47 +520,29 @@ class MainActivity : Activity() {
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors)
     }
 
-    private fun tileDrawable(focused: Boolean, favorite: Boolean): GradientDrawable {
-        val d = GradientDrawable(); d.cornerRadius = dp(18).toFloat()
-        d.setColor(when {
-            focused && dark -> Color.parseColor("#1B3554")
-            focused -> Color.parseColor("#D8EBFF")
-            dark -> Color.parseColor("#101B2C")
-            else -> Color.parseColor("#FFFFFF")
-        })
-        d.setStroke(dp(if (focused) 4 else if (favorite) 2 else 1),
-            if (focused || favorite) accentColor() else if (dark) Color.parseColor("#23344D") else Color.parseColor("#C7D3E2"))
-        return d
+    private fun tileDrawable(focused: Boolean, fav: Boolean) = GradientDrawable().apply {
+        cornerRadius = dp(18).toFloat()
+        setColor(when { focused && dark -> Color.parseColor("#1B3554"); focused -> Color.parseColor("#D8EBFF"); dark -> Color.parseColor("#101B2C"); else -> Color.parseColor("#FFFFFF") })
+        setStroke(dp(if (focused) 4 else if (fav) 2 else 1),
+            if (focused || fav) accentColor() else if (dark) Color.parseColor("#23344D") else Color.parseColor("#C7D3E2"))
     }
 
-    private fun scaleBanner(d: Drawable?): Drawable? {
-        if (d == null) return null
-        return try {
-            val w = d.intrinsicWidth; val h = d.intrinsicHeight
-            if (w <= 0 || h <= 0) d else {
-                val targetH = dp(220)
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                val c = android.graphics.Canvas(bmp); d.setBounds(0, 0, w, h); d.draw(c)
-                val scaled = Bitmap.createScaledBitmap(bmp, w * targetH / h, targetH, true)
-                BitmapDrawable(resources, scaled)
-            }
-        } catch (_: Exception) { d }
+    private fun chipDrawable(focused: Boolean, selected: Boolean) = GradientDrawable().apply {
+        cornerRadius = dp(20).toFloat()
+        setColor(when { selected -> accentColor(); dark -> Color.parseColor("#101B2C"); else -> Color.parseColor("#FFFFFF") })
+        if (focused && !selected) setStroke(dp(2), accentColor())
+        else if (!selected) setStroke(dp(1), if (dark) Color.parseColor("#23344D") else Color.parseColor("#C7D3E2"))
     }
 
-    private fun borderDrawable(): GradientDrawable {
-        val d = GradientDrawable(); d.cornerRadius = dp(18).toFloat()
-        d.setColor(Color.TRANSPARENT); d.setStroke(dp(4), accentColor()); return d
-    }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun margin(l: Int) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(l, 0, 0, 0) }
 
-    private fun chipDrawable(focused: Boolean, selected: Boolean): GradientDrawable {
-        val d = GradientDrawable(); d.cornerRadius = dp(20).toFloat()
-        d.setColor(when { selected -> accentColor(); dark -> Color.parseColor("#101B2C"); else -> Color.parseColor("#FFFFFF") })
-        if (focused && !selected) d.setStroke(dp(2), accentColor())
-        else if (!selected) d.setStroke(dp(1), if (dark) Color.parseColor("#23344D") else Color.parseColor("#C7D3E2"))
-        return d
+    companion object {
+        private val CRITICAL = setOf(
+            "com.android.systemui", "com.android.settings", "com.android.tv.settings",
+            "com.google.android.gms", "com.google.android.gsf", "com.android.vending",
+            "com.google.android.packageinstaller", "com.google.android.permissioncontroller",
+            "com.android.shell", "com.android.bluetooth", "com.android.providers.settings",
+            "tv.keni.launcher")
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    private fun margin(left: Int) = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(left, 0, 0, 0) }
 }
