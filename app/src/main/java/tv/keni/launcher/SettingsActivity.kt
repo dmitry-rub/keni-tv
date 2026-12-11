@@ -24,7 +24,11 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val p = getSharedPreferences("keni", MODE_PRIVATE)
-        dark = p.getBoolean("dark", true)
+        dark = when (p.getString("theme_mode", "auto")) {
+            "dark" -> true
+            "light" -> false
+            else -> { val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); h < 7 || h >= 22 }
+        }
         build()
     }
 
@@ -55,10 +59,14 @@ class SettingsActivity : Activity() {
         })
 
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rows.addView(row("Тема", if (dark) "Тёмная" else "Светлая", fg, muted, accent) {
-            p.edit().putBoolean("dark", !dark).apply()
-            bump()
-            recreate()
+        rows.addView(row("Тема", when (p.getString("theme_mode", "auto")) {
+            "dark" -> "Тёмная"; "light" -> "Светлая"; else -> "Авто (по времени)"
+        }, fg, muted, accent) {
+            val next = when (p.getString("theme_mode", "auto")) {
+                "auto" -> "dark"; "dark" -> "light"; else -> "auto"
+            }
+            p.edit().putString("theme_mode", next).apply()
+            bump(); recreate()
         })
         rows.addView(row("Размер плиток", "${p.getInt("columns", 4)} колонки", fg, muted, accent) {
             val options = arrayOf("3 — крупные", "4 — средние", "5 — мелкие")
@@ -69,10 +77,14 @@ class SettingsActivity : Activity() {
                     build()
                 }.show()
         })
-        rows.addView(row("Сортировка", if (p.getBoolean("sort_fav", true)) "Избранное сверху" else "По имени", fg, muted, accent) {
-            p.edit().putBoolean("sort_fav", !p.getBoolean("sort_fav", true)).apply()
-            bump()
-            build()
+        rows.addView(row("Сортировка", when (p.getString("sort_mode", "favorites")) {
+            "name" -> "По имени"; "manual" -> "Вручную"; else -> "Избранное сверху"
+        }, fg, muted, accent) {
+            AlertDialog.Builder(this).setTitle("Сортировка")
+                .setItems(arrayOf("Избранное сверху", "По имени", "Вручную (перемещение)")) { _, i ->
+                    p.edit().putString("sort_mode", listOf("favorites", "name", "manual")[i]).apply()
+                    bump(); build()
+                }.show()
         })
         rows.addView(row("Обои", "Пресет ${p.getInt("wallpaper", 0) + 1} / свой файл", fg, muted, accent) {
             val options = arrayOf("Пресет 1", "Пресет 2", "Пресет 3", "Пресет 4", "Выбрать файл", "Сбросить")
@@ -99,6 +111,13 @@ class SettingsActivity : Activity() {
         rows.addView(row("Скрытые приложения", "${p.getStringSet("hidden", emptySet())?.size ?: 0}", fg, muted, accent) {
             chooseHidden(p)
         })
+        rows.addView(row("Пульт", "Спец. кнопки: сервис KENI", fg, muted, accent) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
+        })
+        rows.addView(row("Диагностика", "CPU, RAM, SWAP, сеть", fg, muted, accent) {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        })
+        rows.addView(row("Версия", "KENI TV 0.5 (build 8)", fg, muted, accent) {})
         rows.addView(row("Сброс настроек", "Вернуть по умолчанию", fg, muted, accent) {
             AlertDialog.Builder(this).setTitle("Сброс").setMessage("Сбросить тему, плитки, избранное и скрытые?")
                 .setPositiveButton("Сбросить") { _, _ ->
