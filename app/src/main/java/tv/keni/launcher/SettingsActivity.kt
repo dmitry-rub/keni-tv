@@ -13,6 +13,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 
 class SettingsActivity : Activity() {
 
@@ -117,7 +119,18 @@ class SettingsActivity : Activity() {
         rows.addView(row("Диагностика", "CPU, RAM, SWAP, сеть", fg, muted, accent) {
             startActivity(Intent(this, DiagnosticsActivity::class.java))
         })
-        rows.addView(row("Версия", "KENI TV 0.5 (build 8)", fg, muted, accent) {})
+        rows.addView(row("Экспорт настроек", "Сохранить в JSON", fg, muted, accent) {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "keni-settings.json")
+            }, 43)
+        })
+        rows.addView(row("Импорт настроек", "Загрузить из JSON", fg, muted, accent) {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+            }, 44)
+        })
+        rows.addView(row("Версия", "KENI TV 0.6 (build 10)", fg, muted, accent) {})
         rows.addView(row("Сброс настроек", "Вернуть по умолчанию", fg, muted, accent) {
             AlertDialog.Builder(this).setTitle("Сброс").setMessage("Сбросить тему, плитки, избранное и скрытые?")
                 .setPositiveButton("Сбросить") { _, _ ->
@@ -221,8 +234,55 @@ class SettingsActivity : Activity() {
             .setNegativeButton("Отмена", null).show()
     }
 
+    private fun exportPrefs(uri: android.net.Uri) {
+        val p = getSharedPreferences("keni", MODE_PRIVATE)
+        val o = JSONObject()
+        o.put("theme_mode", p.getString("theme_mode", "auto"))
+        o.put("columns", p.getInt("columns", 4))
+        o.put("wallpaper", p.getInt("wallpaper", 0))
+        o.put("sort_mode", p.getString("sort_mode", "favorites"))
+        o.put("autostart", p.getString("autostart", "") ?: "")
+        o.put("order", p.getString("order", "") ?: "")
+        o.put("last_focus", p.getString("last_focus", "") ?: "")
+        o.put("favorites", JSONArray(p.getStringSet("favorites", emptySet()) ?: emptySet()))
+        o.put("hidden", JSONArray(p.getStringSet("hidden", emptySet()) ?: emptySet()))
+        try {
+            contentResolver.openOutputStream(uri)?.use { it.write(o.toString(2).toByteArray()) }
+            Toast.makeText(this, "Настройки экспортированы", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) { Toast.makeText(this, "Ошибка экспорта", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun importPrefs(uri: android.net.Uri) {
+        try {
+            val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: return
+            val o = JSONObject(text)
+            val p = getSharedPreferences("keni", MODE_PRIVATE)
+            val e = p.edit()
+            if (o.has("theme_mode")) e.putString("theme_mode", o.getString("theme_mode"))
+            if (o.has("columns")) e.putInt("columns", o.getInt("columns"))
+            if (o.has("wallpaper")) e.putInt("wallpaper", o.getInt("wallpaper"))
+            if (o.has("sort_mode")) e.putString("sort_mode", o.getString("sort_mode"))
+            if (o.has("autostart")) e.putString("autostart", o.getString("autostart"))
+            if (o.has("order")) e.putString("order", o.getString("order"))
+            if (o.has("last_focus")) e.putString("last_focus", o.getString("last_focus"))
+            for (key in listOf("favorites", "hidden")) {
+                if (o.has(key)) {
+                    val arr = o.getJSONArray(key); val set = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) set.add(arr.getString(i))
+                    e.putStringSet(key, set)
+                }
+            }
+            e.apply(); bump(); recreate()
+            Toast.makeText(this, "Настройки импортированы", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) { Toast.makeText(this, "Ошибка импорта", Toast.LENGTH_SHORT).show() }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode == RESULT_OK && data?.data != null) {
+            if (requestCode == 43) exportPrefs(data.data!!)
+            if (requestCode == 44) importPrefs(data.data!!)
+        }
         if (requestCode == 42 && resultCode == RESULT_OK && data?.data != null) {
             val uri = data.data!!
             try {
