@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="KeniTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">#08111F</item>
+        <item name="android:colorAccent">#4DE2C5</item>
+        <item name="android:navigationBarColor">#08111F</item>
+        <item name="android:statusBarColor">#08111F</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
