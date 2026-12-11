@@ -20,7 +20,17 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Decode signing key
+        env:
+          KENI_KEYSTORE_B64: ${{ secrets.KENI_KEYSTORE_B64 }}
+        run: echo "$KENI_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keni-debug.keystore"
+
       - name: Build debug APK
+        env:
+          KENI_STORE_FILE: ${{ runner.temp }}/keni-debug.keystore
+          KENI_STORE_PASSWORD: ${{ secrets.KENI_STORE_PASSWORD }}
+          KENI_KEY_ALIAS: ${{ secrets.KENI_KEY_ALIAS }}
+          KENI_KEY_PASSWORD: ${{ secrets.KENI_KEY_PASSWORD }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK

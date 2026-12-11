@@ -24,10 +24,10 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            storeFile = rootProject.file("keni-debug.keystore")
-            storePassword = "keni123"
-            keyAlias = "keni"
-            keyPassword = "keni123"
+            storeFile = file(System.getenv("KENI_STORE_FILE") ?: rootProject.file("keni-debug.keystore").path)
+            storePassword = System.getenv("KENI_STORE_PASSWORD") ?: "keni123"
+            keyAlias = System.getenv("KENI_KEY_ALIAS") ?: "keni"
+            keyPassword = System.getenv("KENI_KEY_PASSWORD") ?: "keni123"
         }
     }
 
