@@ -255,7 +255,7 @@ class MainActivity : Activity() {
                             try {
                                 val res = if (ai.banner != 0) ai.banner else appInfo.banner
                                 if (res != 0) {
-                                    banner = scaleBanner(pm.getDrawable(pkg, res, appInfo))
+                                    banner = pm.getDrawable(pkg, res, appInfo)
                                     if (banner != null) { bannerCache.put(pkg, banner); banners++ }
                                 }
                             } catch (_: Exception) {
