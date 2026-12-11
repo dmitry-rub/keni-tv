@@ -354,7 +354,8 @@ class MainActivity : Activity() {
         }
         val columns = prefs.getInt("columns", 4).coerceIn(3, 5)
         val screenW = resources.displayMetrics.widthPixels
-        val tileW = (screenW - dp(96) - dp(8) * columns) / columns
+        var tileW = (screenW - dp(96) - dp(8) * columns) / columns
+        if (columns == 3) tileW = minOf(tileW, dp(520))
         val tileH = tileW * 9 / 16
         rowPx = tileH + dp(8)
         var index = 0
@@ -375,10 +376,8 @@ class MainActivity : Activity() {
             gridContainer.addView(row)
         }
         scrollView.post {
-            val avail = scrollView.height
-            if (avail > 0 && rowPx > 0) {
-                val rows = maxOf(1, avail / rowPx)
-                scrollView.layoutParams.height = rows * rowPx
+            if (rowPx > 0) {
+                scrollView.layoutParams.height = rowPx * 2
                 scrollView.requestLayout()
             }
             scrollView.post {
