@@ -323,7 +323,7 @@ class MainActivity : Activity() {
         val list = visibleApps()
         if (category == "all" && list.isNotEmpty()) {
             bannerHost.addView(bannerTile(list.first()), LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(126)).apply {
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(112)).apply {
                 setMargins(0, dp(6), 0, dp(4))
             })
         }
@@ -349,9 +349,9 @@ class MainActivity : Activity() {
         }
         val columns = prefs.getInt("columns", 4).coerceIn(3, 5)
         val tileHeight = when (columns) {
-            3 -> 176
-            5 -> 128
-            else -> 152
+            3 -> 150
+            5 -> 110
+            else -> 128
         }
         var index = 0
         while (index < tiles.size) {

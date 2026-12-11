@@ -33,12 +33,12 @@
 
         <activity
             android:name=".SettingsActivity"
-            android:exported="false"
+            android:exported="true"
             android:screenOrientation="landscape" />
 
         <activity
             android:name=".DiagnosticsActivity"
-            android:exported="false"
+            android:exported="true"
             android:screenOrientation="landscape" />
 
         <service
