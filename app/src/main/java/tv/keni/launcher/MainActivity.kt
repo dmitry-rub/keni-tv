@@ -451,7 +451,7 @@ class MainActivity : Activity() {
         if (d != null) weather.text = "${d.city} ${d.temp}° ${WeatherRepo.icon(d.code)}"
         else {
             val last = prefs.getString("weather_last_text", null)
-            if (!last.isNullOrBlank()) weather.text = last
+            weather.text = if (!last.isNullOrBlank()) last else "Погода"
         }
         val interval = prefs.getInt("weather_interval", 30).coerceAtLeast(30) * 60_000L
         if (System.currentTimeMillis() - WeatherRepo.updated(this) > interval) {
