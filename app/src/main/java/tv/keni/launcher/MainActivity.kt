@@ -55,6 +55,11 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var rev = 0
     private val bannerCache = LruCache<String, Drawable>(12)
+    private val bgNormal by lazy { tileDrawable(false, false) }
+    private val bgFocus by lazy { tileDrawable(true, false) }
+    private val bgFav by lazy { tileDrawable(false, true) }
+    private val bgFavFocus by lazy { tileDrawable(true, true) }
+    private val focusBorder by lazy { borderDrawable() }
 
     private data class AppEntry(
         val pkg: String,
@@ -246,11 +251,11 @@ class MainActivity : Activity() {
                         val ai = ri.activityInfo
                         val appInfo = ai.applicationInfo
                         var banner: Drawable? = null
-                        if (banners < 8) {
+                        if (banners < 6) {
                             try {
                                 val res = if (ai.banner != 0) ai.banner else appInfo.banner
                                 if (res != 0) {
-                                    banner = pm.getDrawable(pkg, res, appInfo)
+                                    banner = scaleBanner(pm.getDrawable(pkg, res, appInfo))
                                     if (banner != null) { bannerCache.put(pkg, banner); banners++ }
                                 }
                             } catch (_: Exception) {
@@ -322,10 +327,10 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isFocusableInTouchMode = true
                 setPadding(dp(10), dp(5), dp(14), dp(5))
-                background = tileDrawable(false, true)
+                background = bgFav
                 setOnClickListener { launch(app) }
                 setOnLongClickListener { showAppMenu(app); true }
-                setOnFocusChangeListener { v, has -> v.background = tileDrawable(has, true); v.scaleX = if (has) 1.04f else 1f; v.scaleY = if (has) 1.04f else 1f }
+                setOnFocusChangeListener { v, has -> v.background = if (has) bgFavFocus else bgFav }
             }
             tile.addView(ImageView(this).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER },
                 LinearLayout.LayoutParams(dp(30), dp(30)))
@@ -402,12 +407,12 @@ class MainActivity : Activity() {
         val fav = app.pkg in favorites()
         val tile = FrameLayout(this).apply {
             isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
-            background = tileDrawable(false, fav)
+            background = if (fav) bgFav else bgNormal
             setOnClickListener { launch(app) }
             setOnLongClickListener { showAppMenu(app); true }
             setOnFocusChangeListener { v, has ->
-                v.background = tileDrawable(has, fav)
-                v.foreground = if (has) borderDrawable() else null
+                v.background = when { has && fav -> bgFavFocus; has -> bgFocus; fav -> bgFav; else -> bgNormal }
+                v.foreground = if (has) focusBorder else null
                 if (has) prefs.edit().putString("last_focus", app.pkg).apply()
             }
         }
@@ -559,6 +564,20 @@ class MainActivity : Activity() {
         d.setStroke(dp(if (focused) 4 else if (favorite) 2 else 1),
             if (focused || favorite) accentColor() else if (dark) Color.parseColor("#23344D") else Color.parseColor("#C7D3E2"))
         return d
+    }
+
+    private fun scaleBanner(d: Drawable?): Drawable? {
+        if (d == null) return null
+        return try {
+            val w = d.intrinsicWidth; val h = d.intrinsicHeight
+            if (w <= 0 || h <= 0) d else {
+                val targetH = dp(220)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(bmp); d.setBounds(0, 0, w, h); d.draw(c)
+                val scaled = Bitmap.createScaledBitmap(bmp, w * targetH / h, targetH, true)
+                BitmapDrawable(resources, scaled)
+            }
+        } catch (_: Exception) { d }
     }
 
     private fun borderDrawable(): GradientDrawable {
