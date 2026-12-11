@@ -119,7 +119,8 @@ class DiagnosticsActivity : Activity() {
         values["SWAP"]?.text = if (swapTotal == 0L) "нет"
         else "${swapTotal - swapFree} МБ занято из $swapTotal МБ"
 
-        values["CPU"]?.text = "${cpuUsage()}% (${Runtime.getRuntime().availableProcessors()} ядра)"
+        val cpu = cpuUsage()
+        values["CPU"]?.text = if (cpu < 0) "н/д" else "$cpu% (${Runtime.getRuntime().availableProcessors()} ядра)"
 
         val stat = StatFs(filesDir.path)
         val free = stat.availableBytes / 1048576
@@ -147,7 +148,11 @@ class DiagnosticsActivity : Activity() {
     }
 
     private fun cpuUsage(): Int {
-        val line = File("/proc/stat").readLines().firstOrNull { it.startsWith("cpu ") } ?: return 0
+        val line = try {
+            File("/proc/stat").readLines().firstOrNull { it.startsWith("cpu ") } ?: return -1
+        } catch (_: Exception) {
+            return -1
+        }
         val parts = line.split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
         if (parts.size < 4) return 0
         val idle = parts[3] + (parts.getOrNull(4) ?: 0)
