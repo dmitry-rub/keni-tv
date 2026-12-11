@@ -244,8 +244,10 @@ class SettingsActivity : Activity() {
         o.put("autostart", p.getString("autostart", "") ?: "")
         o.put("order", p.getString("order", "") ?: "")
         o.put("last_focus", p.getString("last_focus", "") ?: "")
-        o.put("favorites", JSONArray(p.getStringSet("favorites", emptySet()) ?: emptySet()))
-        o.put("hidden", JSONArray(p.getStringSet("hidden", emptySet()) ?: emptySet()))
+        val favSet: Set<String> = p.getStringSet("favorites", emptySet<String>()) ?: emptySet<String>()
+        val hidSet: Set<String> = p.getStringSet("hidden", emptySet<String>()) ?: emptySet<String>()
+        o.put("favorites", JSONArray(favSet.toList()))
+        o.put("hidden", JSONArray(hidSet.toList()))
         try {
             contentResolver.openOutputStream(uri)?.use { it.write(o.toString(2).toByteArray()) }
             Toast.makeText(this, "Настройки экспортированы", Toast.LENGTH_SHORT).show()
