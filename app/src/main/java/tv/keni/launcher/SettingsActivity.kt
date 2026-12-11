@@ -78,17 +78,18 @@ class SettingsActivity : Activity() {
             p.edit().putString("theme_mode", next).apply()
             bump(); recreate()
         })
-        rows.addView(row("Оформление приложений", if (p.getString("appearance", "banners") == "banners") "Баннеры" else "Иконки", fg, muted, accent) {
-            p.edit().putString("appearance", if (p.getString("appearance", "banners") == "banners") "icons" else "banners").apply()
-            bump(); build()
+        rows.addView(row("Размер иконок", "${p.getInt("icon_scale", 75)}%", fg, muted, accent) {
+            AlertDialog.Builder(this).setTitle("Размер иконок")
+                .setItems(arrayOf("60% — компактные", "75% — средние", "90% — крупные")) { _, i ->
+                    p.edit().putInt("icon_scale", listOf(60, 75, 90)[i]).apply(); bump(); build()
+                }.show()
         })
-        rows.addView(row("Размер плиток", "${p.getInt("columns", 4)} колонки", fg, muted, accent) {
-            val options = arrayOf("3 — крупные", "4 — средние", "5 — мелкие")
-            AlertDialog.Builder(this).setTitle("Плитки")
-                .setItems(options) { _, i ->
-                    p.edit().putInt("columns", i + 3).apply()
-                    bump()
-                    build()
+        rows.addView(row("Колонки", "${if (p.getInt("columns", 8) in listOf(6,8,10,12)) p.getInt("columns", 8) else 8}", fg, muted, accent) {
+            val labels = arrayOf("6 — крупная", "8 — средняя", "10 — компактная", "12 — максимальная")
+            val values = intArrayOf(6, 8, 10, 12)
+            AlertDialog.Builder(this).setTitle("Колонки")
+                .setItems(labels) { _, i ->
+                    p.edit().putInt("columns", values[i]).apply(); bump(); build()
                 }.show()
         })
         rows.addView(row("Сортировка", when (p.getString("sort_mode", "favorites")) {
@@ -157,7 +158,7 @@ class SettingsActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
             }, 44)
         })
-        rows.addView(row("Версия", "KENI TV 0.6 (build 10)", fg, muted, accent) {})
+        rows.addView(row("Версия", "KENI TV 0.9.2 (build 19)", fg, muted, accent) {})
         rows.addView(row("Сброс настроек", "Вернуть по умолчанию", fg, muted, accent) {
             AlertDialog.Builder(this).setTitle("Сброс").setMessage("Сбросить тему, плитки, избранное и скрытые?")
                 .setPositiveButton("Сбросить") { _, _ ->

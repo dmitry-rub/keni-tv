@@ -43,8 +43,9 @@ class MainActivity : Activity() {
     private var category = "all"
     private var page = 0
     private var tileSize = 0
+    private var cellWidth = 0
     private var pageSize = 0
-    private var cols = 4
+    private var cols = 8
 
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -73,7 +74,7 @@ class MainActivity : Activity() {
         dark = isDarkNow()
         rev = prefs.getInt("rev", 0)
         lastFocus = prefs.getString("last_focus", "") ?: ""
-        cols = prefs.getInt("columns", 4).coerceIn(3, 6)
+        cols = normalizeColumns(prefs.getInt("columns", 8))
         hideSystemUi()
         buildUi()
         loadApps()
@@ -85,7 +86,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume(); hideSystemUi()
         if (prefs.getInt("rev", 0) != rev) { recreate(); return }
-        if (apps.isEmpty()) loadApps() else { cols = prefs.getInt("columns", 4).coerceIn(3, 6); renderPage() }
+        if (apps.isEmpty()) loadApps() else { cols = normalizeColumns(prefs.getInt("columns", 8)); renderPage() }
         updateNetwork(); updateWeather()
     }
 
@@ -201,13 +202,18 @@ class MainActivity : Activity() {
         favoritesHost.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
     }
 
+    private fun normalizeColumns(v: Int) = if (v in listOf(6, 8, 10, 12)) v else 8
+
     private fun layoutPage() {
         if (gridHost.height <= 0 || gridHost.width <= 0) return
-        val gap = dp(8)
-        val maxW = (gridHost.width - gap * (cols + 1)) / cols
-        val maxH = (gridHost.height - gap * 3) / 2
-        tileSize = minOf(maxW, maxH).coerceAtLeast(dp(70))
-        pageSize = cols * 2
+        cols = normalizeColumns(prefs.getInt("columns", 8))
+        val gap = dp(4)
+        cellWidth = (gridHost.width - gap * (cols + 1)) / cols
+        val maxH = (gridHost.height - gap * 4) / 3
+        val labelH = dp(18)
+        val scale = prefs.getInt("icon_scale", 75).coerceIn(50, 100) / 100f
+        tileSize = minOf((cellWidth * scale).toInt(), maxH - labelH).coerceAtLeast(dp(36))
+        pageSize = cols * 3
         renderPage()
     }
 
@@ -218,7 +224,7 @@ class MainActivity : Activity() {
         if (list.isEmpty()) {
             gridHost.addView(TextView(this).apply {
                 text = if (category == "favorites") "Избранное пусто: удерживай OK на плитке" else "Здесь пока нет приложений"
-                textSize = 17f; setTextColor(mutedColor())
+                textSize = 16f; setTextColor(mutedColor())
             }); return
         }
         val pages = maxOf(1, (list.size + pageSize - 1) / pageSize)
@@ -228,15 +234,20 @@ class MainActivity : Activity() {
         nextBtn.alpha = if (page < pages - 1) 1f else 0.35f
         val start = page * pageSize
         val items = list.subList(start, minOf(start + pageSize, list.size))
-        val gap = dp(8)
+        val gap = dp(4)
+        val labelH = dp(18)
         var index = 0
         while (index < items.size) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             var col = 0
             while (col < cols && index < items.size) {
-                row.addView(tile(items[index++], rowIndex = page * 2 + (index - 1) / cols), LinearLayout.LayoutParams(tileSize, tileSize).apply {
+                row.addView(tile(items[index++]), LinearLayout.LayoutParams(cellWidth, tileSize + labelH).apply {
                     setMargins(gap / 2, gap / 2, gap / 2, gap / 2)
                 })
+                col++
+            }
+            while (col < cols) {
+                row.addView(Space(this), LinearLayout.LayoutParams(cellWidth, tileSize + labelH))
                 col++
             }
             gridHost.addView(row)
@@ -255,37 +266,45 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun tile(app: AppEntry, rowIndex: Int): View {
+    private fun tile(app: AppEntry): View {
         val fav = app.pkg in favorites()
-        val t = FrameLayout(this).apply {
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
-            background = tileDrawable(false, fav)
             setOnClickListener { launch(app) }
             setOnLongClickListener { menu(app); true }
-            setOnFocusChangeListener { v, has ->
-                v.background = tileDrawable(has, fav)
-                if (has) lastFocus = app.pkg
-            }
-            setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN) when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (app == visibleApps().lastOrNull()) { changePage(1); true } else false
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (app == visibleApps().firstOrNull()) { changePage(-1); true } else false
-                    else -> false
-                } else false
-            }
         }
-        t.addView(ImageView(this).apply {
+        val iconBox = FrameLayout(this)
+        iconBox.addView(ImageView(this).apply {
             setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER
-        }, FrameLayout.LayoutParams(tileSize * 55 / 100, tileSize * 55 / 100, Gravity.CENTER).apply {
-            topMargin = -tileSize / 12
-        })
-        t.addView(TextView(this).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        t.addView(iconBox, LinearLayout.LayoutParams(tileSize, tileSize))
+        val label = TextView(this).apply {
             text = (if (fav) "★ " else "") + app.label
-            textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER; setTextColor(textColor())
-            setPadding(dp(4), 0, dp(4), dp(6))
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        }
+        t.addView(label, LinearLayout.LayoutParams(cellWidth - dp(4), dp(18)))
+        t.setOnFocusChangeListener { _, has ->
+            iconBox.background = if (has) focusBox() else null
+            label.setTextColor(if (has) accentColor() else textColor())
+            if (has) lastFocus = app.pkg
+        }
+        t.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (app == visibleApps().lastOrNull()) { changePage(1); true } else false
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (app == visibleApps().firstOrNull()) { changePage(-1); true } else false
+                else -> false
+            } else false
+        }
         return t
+    }
+
+    private fun focusBox() = GradientDrawable().apply {
+        cornerRadius = dp(14).toFloat()
+        setColor(if (dark) Color.parseColor("#1B3554") else Color.parseColor("#D8EBFF"))
+        setStroke(dp(3), accentColor())
     }
 
     private fun visibleApps(): List<AppEntry> {
