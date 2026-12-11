@@ -145,7 +145,7 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false; addView(catRow)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        gridHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        gridHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.TOP }
         root.addView(gridHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -210,7 +210,7 @@ class MainActivity : Activity() {
         val gap = dp(4)
         cellWidth = (gridHost.width - gap * (cols + 1)) / cols
         val maxH = (gridHost.height - gap * 4) / 3
-        val labelH = dp(18)
+        val labelH = if (cols >= 10) dp(26) else dp(18)
         val scale = prefs.getInt("icon_scale", 75).coerceIn(50, 100) / 100f
         tileSize = minOf((cellWidth * scale).toInt(), maxH - labelH).coerceAtLeast(dp(36))
         pageSize = cols * 3
@@ -235,7 +235,7 @@ class MainActivity : Activity() {
         val start = page * pageSize
         val items = list.subList(start, minOf(start + pageSize, list.size))
         val gap = dp(4)
-        val labelH = dp(18)
+        val labelH = if (cols >= 10) dp(26) else dp(18)
         var index = 0
         while (index < items.size) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -282,10 +282,12 @@ class MainActivity : Activity() {
         t.addView(iconBox, LinearLayout.LayoutParams(tileSize, tileSize))
         val label = TextView(this).apply {
             text = (if (fav) "★ " else "") + app.label
-            textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            textSize = if (cols >= 10) 9f else 11f
+            maxLines = if (cols >= 10) 2 else 1
+            ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER; setTextColor(textColor())
         }
-        t.addView(label, LinearLayout.LayoutParams(cellWidth - dp(4), dp(18)))
+        t.addView(label, LinearLayout.LayoutParams(cellWidth - dp(4), if (cols >= 10) dp(26) else dp(18)))
         t.setOnFocusChangeListener { _, has ->
             iconBox.background = if (has) focusBox() else null
             label.setTextColor(if (has) accentColor() else textColor())
