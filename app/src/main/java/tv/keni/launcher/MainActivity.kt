@@ -412,7 +412,7 @@ class MainActivity : Activity() {
             setOnClickListener { launch(app) }
             setOnLongClickListener { showAppMenu(app); true }
             setOnFocusChangeListener { v, has ->
-                v.background = tileDrawable(has, false)
+                v.foreground = if (has) borderDrawable() else null
                 v.scaleX = if (has) 1.02f else 1f; v.scaleY = if (has) 1.02f else 1f
                 if (has) prefs.edit().putString("last_focus", app.pkg).apply()
             }
@@ -421,11 +421,6 @@ class MainActivity : Activity() {
             setImageDrawable(app.banner); scaleType = ImageView.ScaleType.CENTER_CROP
             alpha = 0.95f
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        frame.addView(TextView(this).apply {
-            text = app.label; textSize = 15f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); setShadowLayer(6f, 0f, 2f, Color.BLACK)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         return frame
     }
 
@@ -556,6 +551,11 @@ class MainActivity : Activity() {
         d.setStroke(dp(if (focused) 4 else if (favorite) 2 else 1),
             if (focused || favorite) accentColor() else if (dark) Color.parseColor("#23344D") else Color.parseColor("#C7D3E2"))
         return d
+    }
+
+    private fun borderDrawable(): GradientDrawable {
+        val d = GradientDrawable(); d.cornerRadius = dp(18).toFloat()
+        d.setColor(Color.TRANSPARENT); d.setStroke(dp(4), accentColor()); return d
     }
 
     private fun chipDrawable(focused: Boolean, selected: Boolean): GradientDrawable {
