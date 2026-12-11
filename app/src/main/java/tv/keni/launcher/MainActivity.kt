@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var network: TextView
     private lateinit var favoritesHost: LinearLayout
     private lateinit var gridContainer: LinearLayout
+    private lateinit var scrollView: ScrollView
+    private var rowPx = 0
     private val chips = mutableListOf<Pair<String, TextView>>()
     private val apps = mutableListOf<AppEntry>()
     private val handler = Handler(Looper.getMainLooper())
@@ -151,12 +153,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(2), 0, dp(12))
         }
-        val scroll = ScrollView(this).apply {
+        scrollView = ScrollView(this).apply {
             isFillViewport = true; isVerticalScrollBarEnabled = false; clipToPadding = false
             addView(gridContainer, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        root.addView(scroll, LinearLayout.LayoutParams(
+        root.addView(scrollView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val footer = LinearLayout(this).apply {
@@ -244,7 +246,7 @@ class MainActivity : Activity() {
                         val ai = ri.activityInfo
                         val appInfo = ai.applicationInfo
                         var banner: Drawable? = null
-                        if (banners < 12) {
+                        if (banners < 8) {
                             try {
                                 val res = if (ai.banner != 0) ai.banner else appInfo.banner
                                 if (res != 0) {
@@ -260,7 +262,13 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                 }
             }
-            val list = found.values.sortedBy { it.label.lowercase(Locale.getDefault()) }
+            val counts = found.values.groupingBy { it.label }.eachCount()
+            val list = found.values.map {
+                if ((counts[it.label] ?: 0) > 1) {
+                    val suffix = if (it.pkg.endsWith(".tv")) " TV" else " · " + it.pkg.substringAfterLast('.')
+                    it.copy(label = it.label + suffix)
+                } else it
+            }.sortedBy { it.label.lowercase(Locale.getDefault()) }
             runOnUiThread { apps.clear(); apps.addAll(list); renderAll() }
         }.start()
     }
@@ -345,83 +353,84 @@ class MainActivity : Activity() {
             return
         }
         val columns = prefs.getInt("columns", 4).coerceIn(3, 5)
-        val tileHeight = when (columns) { 3 -> 116; 5 -> 84; else -> 100 }
-        var row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        var used = 0
-        fun flush() {
-            while (used < columns) { row.addView(Space(this), LinearLayout.LayoutParams(0, dp(tileHeight), 1f)); used++ }
-            gridContainer.addView(row)
-            row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            used = 0
-        }
-        for (app in list) {
-            val span = if (app.banner != null && columns >= 3 && used <= columns - 2) 2 else 1
-            if (used + span > columns) flush()
-            row.addView(if (app.banner != null && span == 2) bannerTile(app) else appTile(app),
-                LinearLayout.LayoutParams(0, dp(if (span == 2) tileHeight + 14 else tileHeight), span.toFloat()).apply {
+        val screenW = resources.displayMetrics.widthPixels
+        val tileW = (screenW - dp(96) - dp(8) * columns) / columns
+        val tileH = tileW * 9 / 16
+        rowPx = tileH + dp(8)
+        var index = 0
+        while (index < list.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            var col = 0
+            while (col < columns && index < list.size) {
+                val app = list[index++]
+                row.addView(appTile(app, tileH), LinearLayout.LayoutParams(0, tileH, 1f).apply {
                     setMargins(dp(4), dp(4), dp(4), dp(4))
                 })
-            used += span
-            if (used == columns) flush()
-        }
-        if (used > 0) flush()
-        gridContainer.post {
-            val last = prefs.getString("last_focus", null)
-            var target: View? = null
-            for (r in 0 until gridContainer.childCount) {
-                val rowView = gridContainer.getChildAt(r) as? LinearLayout ?: continue
-                for (i in 0 until rowView.childCount) {
-                    val v = rowView.getChildAt(i)
-                    if (last != null && v.tag == last) target = v
-                }
+                col++
             }
-            (target ?: (gridContainer.getChildAt(0) as? LinearLayout)?.getChildAt(0))?.requestFocus()
+            while (col < columns) {
+                row.addView(Space(this), LinearLayout.LayoutParams(0, tileH, 1f))
+                col++
+            }
+            gridContainer.addView(row)
+        }
+        scrollView.post {
+            val avail = scrollView.height
+            if (avail > 0 && rowPx > 0) {
+                val rows = maxOf(1, avail / rowPx)
+                scrollView.layoutParams.height = rows * rowPx
+                scrollView.requestLayout()
+            }
+            scrollView.post {
+                val last = prefs.getString("last_focus", null)
+                var target: View? = null
+                var targetRow = 0
+                for (r in 0 until gridContainer.childCount) {
+                    val rowView = gridContainer.getChildAt(r) as? LinearLayout ?: continue
+                    for (i in 0 until rowView.childCount) {
+                        val v = rowView.getChildAt(i)
+                        if (last != null && v.tag == last) { target = v; targetRow = r }
+                    }
+                }
+                val row = (target ?: (gridContainer.getChildAt(0) as? LinearLayout)?.getChildAt(0))
+                if (target != null) scrollView.scrollTo(0, targetRow * rowPx)
+                row?.requestFocus()
+            }
         }
     }
 
-    private fun appTile(app: AppEntry): View {
+    private fun appTile(app: AppEntry, tileH: Int): View {
         val fav = app.pkg in favorites()
-        val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            isFocusable = true; isFocusableInTouchMode = true
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+        val tile = FrameLayout(this).apply {
+            isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
             background = tileDrawable(false, fav)
-            tag = app.pkg
             setOnClickListener { launch(app) }
             setOnLongClickListener { showAppMenu(app); true }
             setOnFocusChangeListener { v, has ->
                 v.background = tileDrawable(has, fav)
-                v.scaleX = if (has) 1.05f else 1f; v.scaleY = if (has) 1.05f else 1f
-                v.elevation = if (has) dp(8).toFloat() else 0f
-                if (has) prefs.edit().putString("last_focus", app.pkg).apply()
-            }
-        }
-        tile.addView(ImageView(this).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER },
-            LinearLayout.LayoutParams(dp(46), dp(46)))
-        tile.addView(TextView(this).apply {
-            text = (if (fav) "★ " else "") + app.label; textSize = 14f; gravity = Gravity.CENTER
-            maxLines = 2; setTextColor(textColor()); setPadding(0, dp(4), 0, 0)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        return tile
-    }
-
-    private fun bannerTile(app: AppEntry): View {
-        val frame = FrameLayout(this).apply {
-            isFocusable = true; isFocusableInTouchMode = true; tag = app.pkg
-            background = tileDrawable(false, false)
-            setOnClickListener { launch(app) }
-            setOnLongClickListener { showAppMenu(app); true }
-            setOnFocusChangeListener { v, has ->
                 v.foreground = if (has) borderDrawable() else null
-                v.scaleX = if (has) 1.02f else 1f; v.scaleY = if (has) 1.02f else 1f
                 if (has) prefs.edit().putString("last_focus", app.pkg).apply()
             }
         }
-        frame.addView(ImageView(this).apply {
-            setImageDrawable(app.banner); scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.95f
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        return frame
+        if (app.banner != null) {
+            tile.addView(ImageView(this).apply {
+                setImageDrawable(app.banner)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else {
+            tile.addView(ImageView(this).apply {
+                setImageDrawable(app.icon)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, FrameLayout.LayoutParams(tileH * 45 / 100, tileH * 45 / 100, Gravity.CENTER))
+            tile.addView(TextView(this).apply {
+                text = (if (fav) "★ " else "") + app.label
+                textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                setTextColor(textColor()); setPadding(dp(8), dp(4), dp(8), dp(4))
+                setShadowLayer(5f, 0f, 1f, if (dark) Color.BLACK else Color.WHITE)
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        }
+        return tile
     }
 
     private fun showAppMenu(app: AppEntry) {
