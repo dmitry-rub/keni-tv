@@ -317,7 +317,7 @@ class MainActivity : Activity() {
                         val pkg = ri.activityInfo.packageName
                         if (pkg == packageName || found.containsKey(pkg)) continue
                         if (pkg in setOf("com.android.tv.settings", "com.tcl.settings", "com.android.settings")) continue
-                        found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString(), ri.loadIcon(pm),
+                        found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString(), scaleIcon(ri.loadIcon(pm)),
                             ComponentName(pkg, ri.activityInfo.name))
                     }
                 } catch (_: Exception) {}
@@ -483,6 +483,16 @@ class MainActivity : Activity() {
             chip.background = chipDrawable(chip.hasFocus(), id == category)
             chip.setTextColor(if (id == category && dark) Color.parseColor("#04120A") else textColor())
         }
+    }
+
+    private fun scaleIcon(d: Drawable?): Drawable {
+        if (d == null) return android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        return try {
+            val w = d.intrinsicWidth.coerceAtLeast(1); val h = d.intrinsicHeight.coerceAtLeast(1)
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp); d.setBounds(0, 0, w, h); d.draw(c)
+            BitmapDrawable(resources, android.graphics.Bitmap.createScaledBitmap(bmp, 160, 160, true))
+        } catch (_: Exception) { d }
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
