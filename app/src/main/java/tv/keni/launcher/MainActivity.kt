@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var rev = 0
     private var lastFocus = ""
+    private var currentRow = -1
     private val bannerCache = LruCache<String, Drawable>(12)
     private val bgNormal by lazy { tileDrawable(false, false) }
     private val bgFocus by lazy { tileDrawable(true, false) }
@@ -358,6 +359,7 @@ class MainActivity : Activity() {
 
     private fun renderGrid() {
         gridContainer.removeAllViews()
+        currentRow = -1
         val list = sortedApps()
         if (list.isEmpty()) {
             gridContainer.addView(TextView(this).apply {
@@ -421,8 +423,10 @@ class MainActivity : Activity() {
             setOnLongClickListener { showAppMenu(app); true }
             setOnFocusChangeListener { v, has ->
                 v.background = when { has && fav -> bgFavFocus; has -> bgFocus; fav -> bgFav; else -> bgNormal }
-                v.foreground = if (has) focusBorder else null
-                if (has) { lastFocus = app.pkg; snapToRow(rowIndex) }
+                if (has) {
+                    lastFocus = app.pkg
+                    if (rowIndex != currentRow) { currentRow = rowIndex; snapToRow(rowIndex) }
+                }
             }
         }
         val showBanner = prefs.getString("appearance", "banners") == "banners" && app.banner != null
