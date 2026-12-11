@@ -405,7 +405,7 @@ class MainActivity : Activity() {
     private fun openHdmi() {
         val candidates = listOf(
             Intent().setComponent(ComponentName(
-                "com.tcl.suspension", "com.tcl.suspension.ui.main.InputActivity")),
+                "com.tcl.suspension", "com.tcl.suspension.ui.main.MainActivity")),
             Intent().setComponent(ComponentName(
                 "com.android.tv.settings", "com.android.tv.settings.TvSettingsActivity")),
             Intent().setComponent(ComponentName(
