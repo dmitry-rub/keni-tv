@@ -22,6 +22,15 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("keni-debug.keystore")
+            storePassword = "keni123"
+            keyAlias = "keni"
+            keyPassword = "keni123"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
