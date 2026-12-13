@@ -375,17 +375,37 @@ class MainActivity : Activity() {
         if (app.pkg == packageName || app.pkg in CRITICAL) { toast("Удаление запрещено"); return }
         val ai = try { packageManager.getApplicationInfo(app.pkg, 0) } catch (_: Exception) { null }
         if (ai != null && (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0) {
-            toast("Системное приложение: доступна только информация")
-            openInfo(app.pkg); return
+            AlertDialog.Builder(this).setTitle(app.label)
+                .setMessage("Системное приложение нельзя удалить. Можно открыть информацию и настройки.")
+                .setPositiveButton("Информация") { _, _ -> openInfo(app.pkg) }
+                .setNegativeButton("Закрыть", null).show()
+            return
         }
-        try { startActivityForResult(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")), 91) }
-        catch (_: Exception) { toast("Удаление недоступно") }
+        AlertDialog.Builder(this).setTitle("Удалить «${app.label}»?")
+            .setMessage("Откроется системное подтверждение Android. Приложение и его данные будут удалены.")
+            .setPositiveButton("Удалить") { _, _ ->
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_UNINSTALL_PACKAGE,
+                        Uri.parse("package:${app.pkg}")).apply {
+                        putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }, 91)
+                } catch (_: Exception) {
+                    try {
+                        startActivityForResult(Intent(Intent.ACTION_DELETE,
+                            Uri.parse("package:${app.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), 91)
+                    } catch (_: Exception) { toast("Удаление недоступно") }
+                }
+            }
+            .setNegativeButton("Отмена", null).show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 91) {
             val installed = packageManager.getInstalledPackages(0).map { it.packageName }.toSet()
+            val still = apps.firstOrNull { it.pkg !in installed }
+            if (still == null) toast("Удаление отменено")
             val f = favorites(); f.retainAll(installed); val h = hidden(); h.retainAll(installed)
             val o = order().filter { it in installed }
             prefs.edit().putStringSet("favorites", f).putStringSet("hidden", h)
