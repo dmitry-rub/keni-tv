@@ -34,6 +34,11 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Build debug APK for tests
+        env:
+          KENI_STORE_FILE: ${{ runner.temp }}/keni-debug.keystore
+          KENI_STORE_PASSWORD: ${{ secrets.KENI_STORE_PASSWORD }}
+          KENI_KEY_ALIAS: ${{ secrets.KENI_KEY_ALIAS }}
+          KENI_KEY_PASSWORD: ${{ secrets.KENI_KEY_PASSWORD }}
         run: gradle :app:assembleDebug --no-daemon
 
       - name: Upload APK
