@@ -92,6 +92,9 @@ class SettingsActivity : Activity() {
                     p.edit().putInt("columns", values[i]).apply(); bump(); build()
                 }.show()
         })
+        rows.addView(row("Избранное", "${p.getStringSet("favorites", emptySet<String>())?.size ?: 0}", fg, muted, accent) {
+            chooseFavorites(p)
+        })
         rows.addView(row("Сортировка", when (p.getString("sort_mode", "favorites")) {
             "name" -> "По имени"; "manual" -> "Вручную"; else -> "Избранное сверху"
         }, fg, muted, accent) {
@@ -158,7 +161,7 @@ class SettingsActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
             }, 44)
         })
-        rows.addView(row("Версия", "KENI TV 0.9.2 (build 19)", fg, muted, accent) {})
+        rows.addView(row("Версия", "KENI TV 0.9.5 (build 25)", fg, muted, accent) {})
         rows.addView(row("Сброс настроек", "Вернуть по умолчанию", fg, muted, accent) {
             AlertDialog.Builder(this).setTitle("Сброс").setMessage("Сбросить тему, плитки, избранное и скрытые?")
                 .setPositiveButton("Сбросить") { _, _ ->
@@ -168,7 +171,8 @@ class SettingsActivity : Activity() {
                 }.setNegativeButton("Отмена", null).show()
         })
 
-        val scroll = ScrollView(this).apply { addView(rows) }
+        rows.addView(android.view.Space(this), LinearLayout.LayoutParams(1, dp(28)))
+        val scroll = ScrollView(this).apply { addView(rows); clipToPadding = false; setPadding(0, 0, 0, dp(20)) }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -207,9 +211,9 @@ class SettingsActivity : Activity() {
     private fun box(accent: Int, focused: Boolean): android.graphics.drawable.GradientDrawable {
         val d = android.graphics.drawable.GradientDrawable()
         d.cornerRadius = dp(16).toFloat()
-        d.setColor(if (dark) Color.parseColor(if (focused) "#1E3A5C" else "#14243C")
-                   else Color.parseColor(if (focused) "#DCEEFF" else "#FFFFFF"))
-        d.setStroke(dp(if (focused) 3 else 1), if (focused) accent else
+        d.setColor(if (dark) Color.parseColor(if (focused) "#254A6B" else "#14243C")
+                   else Color.parseColor(if (focused) "#C9E6FF" else "#FFFFFF"))
+        d.setStroke(dp(if (focused) 5 else 1), if (focused) accent else
             (if (dark) Color.parseColor("#28405F") else Color.parseColor("#C9D8EA")))
         return d
     }
@@ -244,6 +248,20 @@ class SettingsActivity : Activity() {
                     .putString("autostart_name", list[i - 1].label).apply()
                 bump(); build()
             }.show()
+    }
+
+    private fun chooseFavorites(p: android.content.SharedPreferences) {
+        val list = apps()
+        val fav = p.getStringSet("favorites", emptySet<String>())?.toMutableSet() ?: mutableSetOf()
+        val checked = BooleanArray(list.size) { list[it].pkg in fav }
+        AlertDialog.Builder(this).setTitle("Избранное")
+            .setMultiChoiceItems(list.map { it.label }.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) fav.add(list[which].pkg) else fav.remove(list[which].pkg)
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
+                p.edit().putStringSet("favorites", fav).apply(); bump(); build()
+            }
+            .setNegativeButton("Отмена", null).show()
     }
 
     private fun chooseHidden(p: android.content.SharedPreferences) {
