@@ -171,7 +171,7 @@ class SettingsActivity : Activity() {
                 }.setNegativeButton("Отмена", null).show()
         })
 
-        rows.addView(android.view.Space(this), LinearLayout.LayoutParams(1, dp(28)))
+        rows.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, dp(28)))
         val scroll = ScrollView(this).apply { addView(rows); clipToPadding = false; setPadding(0, 0, 0, dp(20)) }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
