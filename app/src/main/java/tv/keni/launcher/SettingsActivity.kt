@@ -69,6 +69,13 @@ class SettingsActivity : Activity() {
         })
 
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun section(title: String) {
+            rows.addView(TextView(this).apply {
+                text = title; textSize = 11f; letterSpacing = 0.16f
+                setTextColor(accent); setPadding(dp(6), dp(14), 0, dp(4))
+            })
+        }
+        section("ОФОРМЛЕНИЕ")
         rows.addView(row("Тема", when (p.getString("theme_mode", "auto")) {
             "dark" -> "Тёмная"; "light" -> "Светлая"; else -> "Авто (по времени)"
         }, fg, muted, accent) {
@@ -92,6 +99,7 @@ class SettingsActivity : Activity() {
                     p.edit().putInt("columns", values[i]).apply(); bump(); build()
                 }.show()
         })
+        section("ПРИЛОЖЕНИЯ")
         rows.addView(row("Избранное", "${p.getStringSet("favorites", emptySet<String>())?.size ?: 0}", fg, muted, accent) {
             chooseFavorites(p)
         })
@@ -129,6 +137,7 @@ class SettingsActivity : Activity() {
         rows.addView(row("Скрытые приложения", "${p.getStringSet("hidden", emptySet())?.size ?: 0}", fg, muted, accent) {
             chooseHidden(p)
         })
+        section("ПОГОДА")
         rows.addView(row("Погода", if (p.getBoolean("weather_enabled", true)) "Включена" else "Выключена", fg, muted, accent) {
             p.edit().putBoolean("weather_enabled", !p.getBoolean("weather_enabled", true)).apply(); bump(); build()
         })
@@ -144,6 +153,7 @@ class SettingsActivity : Activity() {
                     p.edit().putInt("weather_interval", listOf(30, 60, 120)[i]).apply(); bump(); build()
                 }.show()
         })
+        section("СИСТЕМА")
         rows.addView(row("Пульт", "Спец. кнопки: сервис KENI", fg, muted, accent) {
             try { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
         })
@@ -161,7 +171,10 @@ class SettingsActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
             }, 44)
         })
-        rows.addView(row("Версия", "KENI TV 0.9.5 (build 25)", fg, muted, accent) {})
+        rows.addView(row("Версия", "KENI TV 0.9.6 (build 27)", fg, muted, accent) {})
+        rows.addView(row("Восстановить все скрытые", "Показать скрытые приложения", fg, muted, accent) {
+            p.edit().remove("hidden").apply(); bump(); build()
+        })
         rows.addView(row("Сброс настроек", "Вернуть по умолчанию", fg, muted, accent) {
             AlertDialog.Builder(this).setTitle("Сброс").setMessage("Сбросить тему, плитки, избранное и скрытые?")
                 .setPositiveButton("Сбросить") { _, _ ->
